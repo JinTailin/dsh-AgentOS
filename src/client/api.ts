@@ -136,6 +136,7 @@ export type { TicketStage }
 export type HistoryView = ApiResponse<'GET policy/history'>
 export type PromptsView = ApiResponse<'GET prompts'>
 export type ManagerView = ApiResponse<'GET manager'>
+export type ManagerMemoryView = ApiResponse<'GET manager/memories'>
 export type PromptConfig = PromptsView['defaults']
 export type ThreadFacts = TicketRow['threads'][number]
 export type Actor = TriggerRow['actor']

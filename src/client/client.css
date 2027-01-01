@@ -412,3 +412,10 @@ body.dt-workspaces-folded [class*="_listArea"] { display: none !important; }
   font: inherit; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-caption); cursor: pointer; }
 .dt-sidebar-fold:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .dt-sidebar-fold:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+
+/* ---- Agent OS: memory page ---- */
+.dt-memory-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dt-memory-search { flex: 1 1 220px; min-width: 0; box-sizing: border-box; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px;
+  padding: 6px 12px; font: inherit; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1, transparent); }
+.dt-memory-search:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }

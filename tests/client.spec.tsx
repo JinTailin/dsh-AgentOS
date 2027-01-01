@@ -46,12 +46,18 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 it('registers the Manager main panel and sidebar entry and the Plugin Manager row page, and no settings section', () => {
   const { entries, dictionaries, main, nav } = fixture([])
-  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'sidebar.panellist', 'sidebar.footer.action', 'plugins.row.config'])
-  expect(entries[3]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
+  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'main', 'sidebar.panellist', 'sidebar.panellist', 'sidebar.footer.action',
+    'plugins.row.config'])
+  expect(entries[5]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
   expect(Object.keys(dictionaries)).toEqual(['dshSuperagent'])
   expect(main.options).toMatchObject({ key: 'dsh-manager', locale: 'dshSuperagent' })
   expect(nav.options).toMatchObject({ id: 'dsh-manager', order: 5, locale: 'dshSuperagent' })
   expect(nav.options.label?.()).toBe('Manager')
+  const memoryMain = entries.filter(entry => entry.options.name === 'main')[1]!
+  expect(memoryMain.options).toMatchObject({ key: 'dsh-memory', locale: 'dshSuperagent' })
+  const memoryNav = entries.filter(entry => entry.options.name === 'sidebar.panellist')[1]!
+  expect(memoryNav.options).toMatchObject({ id: 'dsh-memory', order: 6, locale: 'dshSuperagent' })
+  expect(memoryNav.options.label?.()).toBe('记忆')
 })
 
 it('polls one request at a time, keeps the data while new dependencies load, and polls less while hidden', async () => {

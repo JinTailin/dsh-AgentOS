@@ -794,6 +794,7 @@ const TEXT = {
   'managerMemoryKind.habit': ['习惯', 'Habit'],
   'managerMemoryKind.lesson': ['经验', 'Lesson'],
   managerMemoryAll: ['全部', 'All'],
+  managerMemoryPanel: ['记忆', 'Memory'],
   managerReviewTitle: ['任务验收', 'Task review'],
   managerComplete: ['完成任务', 'Complete task'],
   managerResults: ['运行结果', 'Results'],
