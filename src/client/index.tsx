@@ -1,5 +1,5 @@
 /** Browser plugin entry point registering the Manager sidebar icon and page, and the Plugin Manager config view. */
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SidebarPanelIconOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -16,6 +16,7 @@ import { PanelProvider } from './provider.tsx'
 import { PluginConfig } from './deployment.tsx'
 import { en, zh } from './locales.ts'
 import type { T } from './text.ts'
+import STYLES from './client.css?raw'
 
 type ClientContext = Context & { sessions: ISessions }
 const NS = 'dshSuperagent'
@@ -44,14 +45,41 @@ function ManagerMounted({ ctx, t }: { ctx: ClientContext; t: T }) {
 }
 
 export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace']
+
+/** The sidebar footer toggle: folds and unfolds the workspace/session list of DSH's sidebar, keeping its header. */
+function WorkspaceFold({ t }: { t: T }) {
+  const [folded, setFolded] = useState(() => document.body.classList.contains('dt-workspaces-folded'))
+  const toggle = useCallback(() => {
+    setFolded(current => {
+      const next = !current
+      document.body.classList.toggle('dt-workspaces-folded', next)
+      return next
+    })
+  }, [])
+  return <button type="button" className="dt-sidebar-fold" aria-pressed={folded} onClick={toggle}
+    title={t(folded ? 'managerUnfoldWorkspaces' : 'managerFoldWorkspaces')}>
+    <span className="dt-sidebar-fold-label">{t(folded ? 'managerUnfoldWorkspaces' : 'managerFoldWorkspaces')}</span>
+  </button>
+}
+
 /** Registers the Manager page and sidebar icon, and the Plugin Manager config view; `configForms` is optional. */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-superagent: dictionaries')
   const t = ctx.locale.bind(NS)
+  // Agent OS styling applies page-wide: the Manager hero, the review window, and the sidebar's folded workspaces.
+  ctx.effect(() => {
+    const style = document.createElement('style')
+    style.dataset.dshSuperagent = 'manager'
+    style.textContent = STYLES
+    document.head.append(style)
+    return () => { style.remove() }
+  }, 'dsh-superagent: manager styles')
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MANAGER_ID, locale: NS, inject: () => ({}) },
     (props: { t: T }) => <ManagerMounted ctx={ctx} t={props.t} />))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: MANAGER_ID, order: 5,
     label: () => t('managerPanel'), locale: NS }, ManagerIcon))
+  ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'dsh-manager-fold', locale: NS, order: 10 },
+    (props: { t: T }) => <WorkspaceFold t={props.t} />))
   ctx.slots.inject('plugins.row.config', () => ctx.slots.register({ name: 'plugins.row.config', key: `${ENTRY}#${ENTRY}`, locale: NS },
     (props: PluginConfigViewProps & { t: T }) => <PluginConfig t={props.t} view={props.view} form={props.form} />))
 }

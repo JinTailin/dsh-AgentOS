@@ -125,7 +125,7 @@ function ReviewModal({ task, onClose, onChanged }: { task: TaskRow; onClose: () 
   </Modal>
 }
 
-function GoalForm({ onSent }: { onSent: () => void }) {
+function GoalForm({ onSent, taskCount, agentCount }: { onSent: () => void; taskCount: number; agentCount: number }) {
   const { t, call, notify } = usePanel()
   const [goal, setGoal] = useState('')
   const [workspace, setWorkspace] = useState('')
@@ -139,14 +139,23 @@ function GoalForm({ onSent }: { onSent: () => void }) {
       setGoal(''); onSent()
     }).catch(failure => notify(errorText(failure))).finally(() => setBusy(false))
   }
-  return <form className="dt-form dt-card" onSubmit={submit}>
-    <div className="dt-row-title">{t('managerGoalTitle')}</div>
-    <Input value={goal} placeholder={t('managerGoalPlaceholder')} aria-label={t('managerGoalTitle')}
-      onChange={event => setGoal(event.target.value)} />
-    <Input value={workspace} placeholder={t('managerWorkspacePlaceholder')} aria-label={t('managerWorkspace')}
-      onChange={event => setWorkspace(event.target.value)} />
-    <div className="dt-row-actions"><Button variant="primary" size="sm" type="submit" disabled={!goal.trim() || busy}>
-      {t('managerSend')}</Button></div>
+  return <form className="dt-hero" onSubmit={submit}>
+    <div className="dt-hero-top">
+      <div className="dt-hero-badge">{t('managerBadge')}</div>
+      <div className="dt-hero-stats">
+        <span className="dt-hero-stat"><strong>{taskCount}</strong> {t('managerTasks')}</span>
+        <span className="dt-hero-stat"><strong>{agentCount}</strong> {t('managerAgents')}</span>
+      </div>
+    </div>
+    <h1 className="dt-hero-title">{t('managerHeroTitle')}</h1>
+    <p className="dt-hero-sub">{t('managerHeroSub')}</p>
+    <textarea className="dt-hero-input" rows={3} value={goal} placeholder={t('managerGoalPlaceholder')}
+      aria-label={t('managerGoalTitle')} onChange={event => setGoal(event.target.value)} />
+    <div className="dt-hero-bar">
+      <Input className="dt-hero-workspace" value={workspace} placeholder={t('managerWorkspacePlaceholder')}
+        aria-label={t('managerWorkspace')} onChange={event => setWorkspace(event.target.value)} />
+      <Button variant="primary" size="md" type="submit" disabled={!goal.trim() || busy}>{t('managerSend')}</Button>
+    </div>
   </form>
 }
 
@@ -159,7 +168,7 @@ export function ManagerPage() {
   return <>
     <PageHead title={t('managerTitle')} />
     {error && <p className="dt-error" role="alert">{error.message}</p>}
-    <GoalForm onSent={() => { void reload() }} />
+    <GoalForm onSent={() => { void reload() }} taskCount={data?.tasks.length ?? 0} agentCount={data?.agents.length ?? 0} />
     {data?.managerSessionId && <div className="dt-row-actions">
       <SessionButton variant="outline" sessionId={data.managerSessionId} label={t('managerOpenManager')} />
     </div>}

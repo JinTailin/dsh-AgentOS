@@ -46,8 +46,8 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 it('registers the Manager main panel and sidebar entry and the Plugin Manager row page, and no settings section', () => {
   const { entries, dictionaries, main, nav } = fixture([])
-  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'sidebar.panellist', 'plugins.row.config'])
-  expect(entries[2]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
+  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'sidebar.panellist', 'sidebar.footer.action', 'plugins.row.config'])
+  expect(entries[3]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
   expect(Object.keys(dictionaries)).toEqual(['dshSuperagent'])
   expect(main.options).toMatchObject({ key: 'dsh-manager', locale: 'dshSuperagent' })
   expect(nav.options).toMatchObject({ id: 'dsh-manager', order: 5, locale: 'dshSuperagent' })
