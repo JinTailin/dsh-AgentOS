@@ -1,39 +1,84 @@
-# dsh-superagent
+# dsh-AgentOS
 
-> **Research prototype for reference only, not an official DeepSeek product.** This code grew out of our team's day-to-day development work, with much of the engineering done by coding agents. Treat it as research code, not production-ready software. It may still contain bugs, and its coding style and engineering practices may be inconsistent. Review and adapt it before using it in your own environment.
->
-> We have adapted it for publication, so it is not identical to our internal version or the implementation described in *Exploring Super-agent Design: Towards a More Autonomous Agent System*. Some designs discussed in the article are directions for future development and are not implemented in this prototype.
+**Agent OS on DeepSeek Harness (DSH)**: one Manager Session is the person's interface; it plans a goal into work
+units, assigns each to a sub-agent in its own workspace directory, learns compact memory from finished tasks, and
+lets the person review, refine, answer questions and take over any sub-agent.
 
-dsh-superagent is a proactive coding agent for one GitHub repository, packaged as a bundle for [DeepSeek Harness](https://www.deepseek.com/en/harness/). It listens to GitHub and, optionally, Feishu. When someone allowed asks the agent for work, it opens a work item, works on it in its own agent session and directory, and answers in the original conversation, for example with a pull request. A web panel shows what needs a person.
+This repository started from the open-source
+[`deepseek-ai/dsh-superagent-prototype`](https://github.com/deepseek-ai/dsh-superagent-prototype) research prototype
+and was changed into an Agent OS: the GitHub/Feishu "proactive agent" flow is replaced by a person ⇄ Manager flow.
 
-It is also a way of working with an agent: **take as little human attention as possible, and give as much value as possible.** An agent that can act for a whole team can also waste a whole team's attention, so it acts only when asked or when a rule the team wrote allows it, and speaks only when someone must act or can use a result. [docs/000-philosophy.md](docs/000-philosophy.md) explains the principle and what it asks of the operator.
+## What it is
 
-## Setup
+- **Manager** (a DSH Session, role `manager`) receives the person's goal and plans work units. Its plan says, for
+  each unit: a title, instructions, and which sub-agent runs it — either an existing one to **reuse** (its summary
+  matches) or a new one with a name, a **workspace directory**, a summary and reuse tags.
+- **Sub-agents** are DSH worker Sessions, one per agent (`worker-<agent id>`), each running in its own workspace
+  directory. A reused agent keeps its Session and context, so a later similar unit continues its earlier work.
+- **The Manager page** (its own sidebar entry above the workspace list) shows task cards, each with its sub-agents
+  as `folder + agent name`, their states and results; it has a large goal hero, a **任务验收 (Review task)** window
+  with detailed results, **完成任务 (Complete task)** and a **继续迭代 (Continue refining)** box that sends a further
+  requirement back to the Manager.
+- **Questions**: a sub-agent asking a person (`ask_user_question`) appears as a prominent banner at the top of the
+  Manager page; the person answers there and the sub-agent goes on.
+- **Memory** (its own sidebar entry beside Manager): after a task is completed (or refined), the Manager writes a few
+  compact memories — where a kind of work lives, the person's habits, lessons. Before planning, the relevant memories
+  are retrieved and given to the Manager, so it knows the computer's folders and the person's ways.
+- **Tools for the Manager**: `manager_agents`, `manager_task`, `manager_agents_read` (what it knows),
+  `manager_ls` / `manager_find` (look at the computer's folders before choosing a workspace).
+- **Failure monitoring**: a sub-agent turn that fails (an `agent/error` or a turn ended not as completed) is noticed;
+  the Manager is given the error and the sub-agent's recent context (last message, recent tool calls and results) and
+  decides whether to resume the same agent with new instructions, reassign the work, or give up.
+- **Reuse**: an agent's summary is updated from each finished unit, so the next task finds it again; tags and
+  `reused` marks are shown on cards.
 
-Setup has many steps, so an agent does it with you. Ask your coding agent:
+## Install (WSL / Linux)
 
-> Read SETUP.md in this repository and set up dsh-superagent with me.
+```sh
+# DSH (DeepSeek Harness) must be installed, e.g. with @deepseek-ai/dsh
+git clone https://github.com/JinTailin/dsh-AgentOS dsh-AgentOS
+cd dsh-AgentOS
+pnpm install
+pnpm build
+# a profile for the plugin, e.g. `agentos`:
+dsh agentos --from-default-profile web --dump-config > /dev/null
+# stateDir is required in ~/.dsh/profiles/agentos/cordis.patch.yml, see docs/006-deployment.md
+dsh plugin --profile agentos add "link:$PWD"
+dsh agentos --no-open   # open the token URL it prints
+```
 
-It asks one short question at a time, shows the full plan once, and then installs and configures everything. [SETUP.md](SETUP.md) is what it follows.
+A minimal profile patch (`~/.dsh/profiles/agentos/cordis.patch.yml`):
 
-## Documentation
+```yaml
+- id: webserver
+  config:
+    host: 127.0.0.1
+    port: 3082
+- id: dsh-superagent
+  config:
+    stateDir: /home/<user>/.dsh/state/agentos
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: <provider>
+    model: <model>
+```
 
-Read the numbered documents in order; each builds only on the ones before it.
-
-- [000 Philosophy](docs/000-philosophy.md)
-- [001 Domain model](docs/001-domain.md)
-- [002 Authorization](docs/002-authorization.md)
-- [003 Execution](docs/003-execution.md)
-- [004 Prompts](docs/004-prompts.md)
-- [005 Panel](docs/005-panel.md)
-- [006 Deployment](docs/006-deployment.md): manual setup, configuration, upgrades and troubleshooting
-- [007 Architecture](docs/007-architecture.md)
-- [008 Cookbook](docs/008-cookbook.md): adding a Source
+`stateDir` must be an absolute path. The Manager page is the sidebar entry **Manager**; **记忆 (Memory)** sits next
+to it. Page title is shown as *Agent OS*.
 
 ## Development
 
-`pnpm check` runs the typecheck, the tests and the build.
+```sh
+pnpm typecheck && pnpm test && pnpm build   # or: pnpm check
+```
 
-## License
+The code lives under `src/`: `src/core` (Task, Agent, WorkUnit, Memory, Manager), `src/app` (runtime, Manager
+Session planning, recovery, HTTP API, views), `src/client` (the Manager, Memory pages and sidebar entries),
+`prompts/manager.md` (the Manager Session's prompt).
 
-[MIT](LICENSE)
+## Credits and license
+
+Based on the `dsh-superagent` research prototype by the DeepSeek Harness team (MIT).
+
+MIT — see [LICENSE](LICENSE).
