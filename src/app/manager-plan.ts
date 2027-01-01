@@ -1,4 +1,4 @@
-/** Parses and validates the Manager Session's plan into work units for `Manager.dispatchTask`. */
+/** Parses and validates the Manager Session's plan into work units for `Manager.dispatchTask`, and its memories. */
 import { z } from 'zod'
 import type { WorkUnitPlan } from '../core/index.ts'
 
@@ -58,4 +58,33 @@ function matchingBrace(text: string, start: number): number {
     else if (char === '}') { if (--depth === 0) return index }
   }
   return -1
+}
+
+/** One memory the Manager Session learned, as it answers it. */
+export const MemoryItemSchema = z.object({
+  kind: z.enum(['directory', 'habit', 'lesson']),
+  text: z.string().trim().min(1).max(400),
+  directory: z.string().trim().max(500).nullish(),
+  keywords: z.array(z.string().trim().min(1).max(60)).max(12).nullish(),
+}).strict()
+export const MemoryAnswerSchema = z.object({ memories: z.array(MemoryItemSchema).max(5) }).strict()
+export type MemoryItem = z.infer<typeof MemoryItemSchema>
+
+/**
+ * Extracts the memories a Manager Session's answer carries: JSON {"memories":[…]}. A malformed or absent answer yields
+ * no memories rather than failing the task's completion.
+ */
+export function extractMemories(text: string): MemoryItem[] {
+  const candidates: string[] = []
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    const end = matchingBrace(text, start)
+    if (end > start) candidates.push(text.slice(start, end + 1))
+  }
+  for (const candidate of candidates.reverse()) {
+    let value: unknown
+    try { value = JSON.parse(candidate) } catch { continue }
+    const parsed = MemoryAnswerSchema.safeParse(value)
+    if (parsed.success) return parsed.data.memories
+  }
+  return []
 }

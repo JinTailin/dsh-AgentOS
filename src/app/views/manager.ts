@@ -1,5 +1,5 @@
 /** Manager views: tasks, sub-agents (with their summaries and reuse tags), and work units, plus the manager Session. */
-import type { Agent, ManagerForRead, Task, WorkUnit } from '../../core/index.ts'
+import type { Agent, ManagerForRead, Memory, MemoryKind, Task, WorkUnit } from '../../core/index.ts'
 
 export interface ManagerViewHost {
   readonly manager: ManagerForRead
@@ -37,3 +37,24 @@ export function managerView(host: ManagerViewHost) {
   }
 }
 export type ManagerView = ReturnType<typeof managerView>
+
+/** One memory as the panel reads it. */
+export interface MemoryView {
+  id: string
+  kind: MemoryKind
+  text: string
+  directory?: string
+  keywords: string[]
+  taskId: string
+  useCount: number
+  lastUsedAt?: string
+  createdAt: string
+  updatedAt: string
+}
+/** Every memory the Manager learned, newest first. */
+export function memoriesView(host: Pick<ManagerViewHost, 'manager'>): MemoryView[] {
+  return host.manager.listMemories().map((memory: Memory): MemoryView => ({ id: memory.id, kind: memory.kind, text: memory.text,
+    ...(memory.directory ? { directory: memory.directory } : {}), keywords: memory.keywords, taskId: memory.taskId,
+    useCount: memory.useCount, ...(memory.lastUsedAt ? { lastUsedAt: memory.lastUsedAt } : {}),
+    createdAt: memory.createdAt, updatedAt: memory.updatedAt }))
+}

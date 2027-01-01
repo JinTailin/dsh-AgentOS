@@ -47,6 +47,7 @@ export const USER_ERRORS = {
   unknownTask: ['missing', 'Unknown task: {task}'],
   unknownAgent: ['missing', 'Unknown agent: {agent}'],
   unknownWorkUnit: ['missing', 'Unknown work unit: {unit}'],
+  unknownMemory: ['missing', 'Unknown memory: {memory}'],
   taskClosed: ['refused', 'This task has ended; start a new task'],
   taskBusy: ['refused', 'Task {task} still has work units running; wait for them to settle before completing it'],
   agentBusy: ['refused', 'Agent {agent} is already running work unit {unit}; wait for it to finish or stop it first'],

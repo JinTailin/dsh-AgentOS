@@ -1,5 +1,5 @@
 /** In-memory repository implementation for testing and ephemeral engine instances. */
-import { latestAssignment, type Agent, type Decision, type Task, type Thread, type Ticket, type Trigger, type TriggerDisposition,
+import { latestAssignment, type Agent, type Decision, type Memory, type Task, type Thread, type Ticket, type Trigger, type TriggerDisposition,
   type WorkUnit } from './model.ts'
 import type { Repositories } from './ports.ts'
 
@@ -17,9 +17,10 @@ export class MemoryRepositories implements Repositories {
   private readonly taskRows = new Map<string, Task>()
   private readonly agentRows = new Map<string, Agent>()
   private readonly workUnitRows = new Map<string, WorkUnit>()
+  private readonly memoryRows = new Map<string, Memory>()
   atomic<T>(work: () => T): T {
     const maps: Map<string, unknown>[] = [this.triggerRows, this.dispositions, this.threadRows, this.ticketRows, this.decisionRows,
-      this.taskRows, this.agentRows, this.workUnitRows]
+      this.taskRows, this.agentRows, this.workUnitRows, this.memoryRows]
     const snapshot = maps.map(map => new Map(map))
     try { return work() }
     catch (error) {
@@ -62,5 +63,9 @@ export class MemoryRepositories implements Repositories {
     getWorkUnit: (id: string) => clone(this.workUnitRows.get(id)),
     saveWorkUnit: (unit: WorkUnit) => { this.workUnitRows.set(unit.id, clone(unit)) },
     listWorkUnits: (taskId?: string) => [...this.workUnitRows.values()].filter(unit => taskId === undefined || unit.taskId === taskId).map(clone),
+    getMemory: (id: string) => clone(this.memoryRows.get(id)),
+    saveMemory: (memory: Memory) => { this.memoryRows.set(memory.id, clone(memory)) },
+    listMemories: () => [...this.memoryRows.values()].reverse().map(clone),
+    deleteMemory: (id: string) => { this.memoryRows.delete(id) },
   }
 }

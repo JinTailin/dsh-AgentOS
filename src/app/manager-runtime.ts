@@ -3,14 +3,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { mkdirSync } from 'node:fs'
-import { key, type Agent as DomainAgent, type ManagerForExecutor, type ManagerForPeople, type ManagerForRead, type Task, type WorkUnit,
-  type WorkUnitPlan } from '../core/index.ts'
+import { key, type Agent as DomainAgent, type ManagerForExecutor, type ManagerForPeople, type ManagerForRead, type Memory, type Task,
+  type WorkUnit, type WorkUnitPlan } from '../core/index.ts'
 import { resolveRoleModel } from './role-models.ts'
 import type { Prompts } from './prompts.ts'
 import type { Sessions } from './sessions.ts'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
-import { extractPlan } from './manager-plan.ts'
+import { extractMemories, extractPlan } from './manager-plan.ts'
 
 /** The Manager Session's id; one per installation, so a Manager carries its conversation across tasks. */
 export const managerSessionId = (masterId: string): string => `manager-${masterId}`
@@ -62,9 +62,11 @@ export class ManagerRuntime {
   private async plan(task: Task): Promise<WorkUnitPlan[]> {
     const agent = await this.ensure()
     const agents = this.host.manager.listAgents().map(item => this.agentCard(item))
+    const memories = this.memoryCards(task.goal)
     const requestId = key('manager-plan', task.id)
     const prompt = JSON.stringify({ kind: 'task', task_id: task.id, goal: task.goal, ...task.workspace ? { workspace: task.workspace } : {},
-      agents, note: 'Plan this task into work units. Reuse an agent whose summary matches; otherwise give a name, directory and summary. '
+      agents, memories, note: 'Plan this task into work units. Reuse an agent whose summary matches; otherwise give a name, directory and summary. '
+        + 'Use the memories about folders and the person\'s ways. '
         + 'Answer with JSON: {"units":[{"title","instructions","reuse_agent_id"?,"agent_name"?,"directory"?,"summary"?,"tags"?}]}' })
     await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
     await agent.whenIdle()
@@ -79,6 +81,8 @@ export class ManagerRuntime {
    */
   async refine(taskId: string, requirement: string): Promise<{ task: Task; units: WorkUnit[] }> {
     const task = this.host.manager.requestRefinement(taskId, requirement)
+    // A refinement is also a signal: the person was not satisfied. The Manager learns from it as well.
+    this.learn(task.id)
     const plan = await this.planRefinement(task, requirement)
     const dispatched = this.host.manager.dispatchTask(task.id, plan)
     for (const unit of dispatched.units) this.launch(unit)
@@ -88,6 +92,7 @@ export class ManagerRuntime {
   /** Asks the Manager Session to plan the next round for `task` from a person's further requirement. */
   private async planRefinement(task: Task, requirement: string): Promise<WorkUnitPlan[]> {
     const agent = await this.ensure()
+    const memories = this.memoryCards(`${task.goal} ${requirement}`)
     const units = this.host.manager.listWorkUnits(task.id).map(unit => {
       const item = this.host.manager.getAgent(unit.agentId)
       return { unit_id: unit.id, title: unit.title, instructions: unit.instructions, state: unit.state,
@@ -97,6 +102,7 @@ export class ManagerRuntime {
     const prompt = JSON.stringify({ kind: 'refinement', task_id: task.id, goal: task.goal,
       requirement: task.refinements?.at(-1)?.text ?? requirement, units,
       agents: this.host.manager.listAgents().map(item => this.agentCard(item)),
+      memories,
       note: 'A person reviewed the task and gave a further requirement. Decide whether to refine the same sub-agent\'s work '
         + '(reuse its agent_id, an agent already has its session, directory and summary) or assign another agent. '
         + 'Answer with the full plan of new units: {"units":[{"title","instructions","reuse_agent_id"?,"agent_name"?,"directory"?,"summary"?,"tags"?}]}' })
@@ -109,6 +115,17 @@ export class ManagerRuntime {
   private agentCard(item: DomainAgent) {
     return { agent_id: item.id, name: item.name, directory: item.directory, summary: item.summary,
       tags: item.tags.map(tag => tag.id), session: item.sessionId }
+  }
+
+  /** The memories relevant to a goal, as cards the Manager Session reads; each use is counted. */
+  private memoryCards(goal: string) {
+    const memories = this.host.manager.relevantMemories(goal)
+    if (memories.length) this.host.manager.useMemories(memories.map(memory => memory.id))
+    return memories.map(memory => this.memoryCard(memory))
+  }
+  private memoryCard(memory: Memory) {
+    return { memory_id: memory.id, kind: memory.kind, text: memory.text,
+      ...memory.directory ? { directory: memory.directory } : {}, keywords: memory.keywords }
   }
 
   /**
@@ -161,6 +178,44 @@ export class ManagerRuntime {
   resume(): void {
     for (const unit of this.host.manager.listWorkUnits().filter(item => item.state === 'queued' || item.state === 'running')
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))) this.launch(unit)
+  }
+
+  /**
+   * Learns from a task a person accepted (or kept refining): asks the Manager Session for one to five compact memories —
+   * where this kind of work lives, how the person likes it, what went right or wrong, including a refinement a person
+   * asked for — and stores each. Best effort: a failure or an unparsable answer leaves no memory and never fails the
+   * completion.
+   */
+  learn(taskId: string): void {
+    void this.learnNow(taskId).catch(error => { this.host.context.logger.warn('dsh-superagent: Manager memory failed: %s', String(error)) })
+  }
+  /** The async body of `learn`, for a caller that wants to wait. */
+  async learnNow(taskId: string): Promise<void> {
+    const task = this.host.manager.getTask(taskId)
+    const agent = await this.ensure()
+    const units = this.host.manager.listWorkUnits(task.id).map(unit => {
+      const item = this.host.manager.getAgent(unit.agentId)
+      return { title: unit.title, instructions: unit.instructions, state: unit.state, result: unit.result ?? '',
+        agent_name: item.name, directory: item.directory }
+    })
+    const existing = this.host.manager.listMemories().map(memory => memory.text).slice(0, 20)
+    const requestId = key('manager-learn', task.id, String((task.refinements ?? []).length))
+    const prompt = JSON.stringify({ kind: 'learn', task_id: task.id, goal: task.goal,
+      refinements: (task.refinements ?? []).map(item => item.text), units, existing_memories: existing,
+      note: 'A person finished this task. Write at most 5 compact memories that will help plan similar tasks later: '
+        + 'where this kind of work lives (kind directory, with its directory), the person\'s habits, and lessons from what '
+        + 'a refinement asked for. Each text at most 200 characters, in the person\'s language. Skip anything already in '
+        + 'existing_memories. Answer with JSON only: {"memories":[{"kind":"directory|habit|lesson","text","directory"?,"keywords"?}]}' })
+    await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
+    await agent.whenIdle()
+    const items = extractMemories(lastAssistantText(agent))
+    const seen = new Set(this.host.manager.listMemories().map(memory => memory.text))
+    for (const item of items) {
+      if (seen.has(item.text)) continue
+      seen.add(item.text)
+      this.host.manager.remember(task.id, { kind: item.kind, text: item.text,
+        ...(item.directory ? { directory: item.directory } : {}), keywords: item.keywords ?? [] })
+    }
   }
 }
 

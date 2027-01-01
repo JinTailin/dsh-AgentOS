@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Manager, MemoryRepositories, UserError } from '../src/core/index.ts'
-import { extractPlan } from '../src/app/manager-plan.ts'
+import { extractMemories, extractPlan } from '../src/app/manager-plan.ts'
 
 const setup = () => {
   let clock = Date.parse('2026-01-01T00:00:00Z')
@@ -113,5 +113,37 @@ describe('extractPlan', () => {
   it('refuses an answer with no plan', () => {
     expect(() => extractPlan('no json here')).toThrow()
     expect(() => extractPlan('{"units":[]}')).toThrow()
+  })
+})
+
+describe('Manager memory', () => {
+  it('stores a memory from a task, retrieves it by keyword or directory, and counts its use', () => {
+    const manager = setup()
+    const task = manager.submitTask('write the quantum mechanics homework', '/home/trandas/quantum')
+    const memory = manager.remember(task.id, { kind: 'directory', text: 'Quantum mechanics homework lives here',
+      directory: '/home/trandas/quantum', keywords: ['quantum', 'homework', '量子力学'] })
+    expect(manager.listMemories()).toHaveLength(1)
+    expect(manager.relevantMemories('please do my 量子力学 homework').map(item => item.id)).toContain(memory.id)
+    expect(manager.relevantMemories('write /home/trandas/quantum hw2').map(item => item.id)).toContain(memory.id)
+    expect(manager.relevantMemories('cook dinner')).not.toContain(memory)
+    manager.useMemories([memory.id])
+    expect(manager.getMemory(memory.id).useCount).toBe(1)
+    manager.forget(memory.id)
+    expect(manager.listMemories()).toHaveLength(0)
+  })
+  it('refuses an empty memory or an unknown task', () => {
+    const manager = setup()
+    const task = manager.submitTask('goal', '/repo')
+    expect(() => manager.remember(task.id, { kind: 'lesson', text: '  ' })).toThrow(UserError)
+    expect(() => manager.remember('missing', { kind: 'lesson', text: 'x' })).toThrow(UserError)
+  })
+})
+
+describe('extractMemories', () => {
+  it('reads a memory answer and yields none on an unparsable answer', () => {
+    const memories = extractMemories('done {"memories":[{"kind":"habit","text":"prefers markdown","keywords":["markdown"]}]}')
+    expect(memories).toEqual([{ kind: 'habit', text: 'prefers markdown', keywords: ['markdown'] }])
+    expect(extractMemories('no json')).toEqual([])
+    expect(extractMemories('{"memories":[{"kind":"bogus","text":"x"}]}')).toEqual([])
   })
 })

@@ -2,14 +2,16 @@
  *  separate window where a person can accept it or ask for further work. */
 import { useState, type FormEvent } from 'react'
 import { usePoll, type ManagerView as ManagerViewData } from './api.ts'
+import type { ApiResponse } from '../app/api.ts'
 import { Button, Dot, Icon, Input, Modal, Tag } from './controls.tsx'
 import { usePanel } from './provider.tsx'
-import { MarkdownLite, PageHead, Section, SessionButton, When } from './widgets.tsx'
+import { ConfirmButton, MarkdownLite, PageHead, Section, SessionButton, When } from './widgets.tsx'
 import { errorText, type T } from './text.ts'
 
 type ManagerView = ManagerViewData
 type TaskRow = ManagerView['tasks'][number]
 type UnitRow = TaskRow['units'][number]
+type MemoryRow = ApiResponse<'GET manager/memories'>[number]
 
 const unitDot = (state: UnitRow['state']) => state === 'running' ? 'ongoing' : state === 'done' ? 'done' : state === 'failed' ? 'error' : 'idle'
 const taskDot = (state: TaskRow['state']) => state === 'done' ? 'done' : state === 'failed' ? 'error' : state === 'dispatched' ? 'ongoing' : 'idle'
@@ -159,6 +161,50 @@ function GoalForm({ onSent, taskCount, agentCount }: { onSent: () => void; taskC
   </form>
 }
 
+const MEMORY_KINDS: readonly MemoryRow['kind'][] = ['directory', 'habit', 'lesson']
+
+/** The Manager's memory: the compact knowledge it carries between tasks, grouped by kind, with a way to forget one. */
+function MemorySection() {
+  const { t, call, notify } = usePanel()
+  const { data, error, reload } = usePoll(() => call('GET manager/memories'), [])
+  const [kind, setKind] = useState<MemoryRow['kind'] | 'all'>('all')
+  const [query, setQuery] = useState('')
+  const memories = data ?? []
+  const needle = query.trim().toLowerCase()
+  const shown = memories.filter(memory => (kind === 'all' || memory.kind === kind)
+    && (!needle || `${memory.text} ${memory.directory ?? ''} ${memory.keywords.join(' ')}`.toLowerCase().includes(needle)))
+  return <Section title={t('managerMemories')} count={memories.length}>
+    <div className="dt-row-actions">
+      {(['all', ...MEMORY_KINDS] as const).map(value => <Tag key={value} tone={kind === value ? 'info' : 'outline'}
+        title={value === 'all' ? t('managerMemoryAll') : t(`managerMemoryKind.${value}` as never)}>
+        <button type="button" className="dt-textlink" onClick={() => setKind(value)}>
+          {value === 'all' ? t('managerMemoryAll') : t(`managerMemoryKind.${value}` as never)}
+        </button>
+      </Tag>)}
+      <Input value={query} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
+        onChange={event => setQuery(event.target.value)} />
+    </div>
+    {error && <p className="dt-error" role="alert">{error.message}</p>}
+    {memories.length === 0 ? <p className="dt-hint">{t('managerNoMemories')}</p>
+      : shown.length === 0 ? <p className="dt-hint">{t('empty')}</p>
+        : <ul className="dt-list">{shown.map(memory => <li key={memory.id} className="dt-row">
+          <Tag tone="neutral">{t(`managerMemoryKind.${memory.kind}` as never)}</Tag>
+          <div className="dt-row-main">
+            <div className="dt-row-title">{memory.text}</div>
+            <div className="dt-row-meta">
+              {memory.directory && <span className="dt-mono">{t('managerMemoryDirectory')} {memory.directory}</span>}
+              {memory.keywords.length > 0 && <span>{t('managerMemoryKeywords')} {memory.keywords.join(' · ')}</span>}
+              <span>{t('managerMemoryUses', { count: memory.useCount })}</span>
+              <When at={memory.updatedAt} />
+            </div>
+          </div>
+          <div className="dt-row-actions"><ConfirmButton variant="ghost" label={t('managerMemoryDelete')} title={t('managerMemoryForgetTitle')}
+            message={t('managerMemoryForgetNote')}
+            onConfirm={() => call('DELETE manager/memories/:id', { id: memory.id }).then(() => reload())} /></div>
+        </li>)}</ul>}
+  </Section>
+}
+
 /** The Manager page, opened from the sidebar above the workspace list. */
 export function ManagerPage() {
   const { t, call } = usePanel()
@@ -176,6 +222,7 @@ export function ManagerPage() {
       {!data || data.tasks.length === 0 ? <p className="dt-hint">{t('managerNoTasks')}</p>
         : <ul className="dt-list">{data.tasks.map(item => <TaskCard key={item.id} task={item} onReview={setReviewing} />)}</ul>}
     </Section>
+    <MemorySection />
     {task && <ReviewModal key={task.id} task={task} onClose={() => { setReviewing(undefined) }}
       onChanged={() => { void reload() }} />}
   </>

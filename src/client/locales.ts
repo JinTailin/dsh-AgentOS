@@ -780,6 +780,20 @@ const TEXT = {
   managerHeroSub: ['把目标交给 Manager：它来拆分任务、派发到各个子 Agent 的工作区，并汇总结果等你验收。', 'Give the Manager a goal. It splits the work, dispatches it to each sub-agent\'s workspace, and brings the results back for you to review.'],
   managerFoldWorkspaces: ['折叠工作区', 'Fold workspaces'],
   managerUnfoldWorkspaces: ['展开工作区', 'Unfold workspaces'],
+  managerMemory: ['记忆', 'Memory'],
+  managerMemories: ['Manager 的记忆', 'Manager memory'],
+  managerNoMemories: ['还没有记忆。完成一个任务后，Manager 会记下有用的经验。', 'No memory yet. The Manager writes down what it learned when a task is completed.'],
+  managerMemoryDelete: ['删除', 'Forget'],
+  managerMemoryForgetTitle: ['删除这条记忆？', 'Forget this memory?'],
+  managerMemoryForgetNote: ['删除后 Manager 规划任务时不会再用到这条经验。', 'The Manager will stop using it when planning tasks.'],
+  managerMemoryUses: ['用过 {count} 次', 'used {count} times'],
+  managerMemoryTask: ['来自任务', 'from task'],
+  managerMemoryDirectory: ['目录', 'Directory'],
+  managerMemoryKeywords: ['关键词', 'Keywords'],
+  'managerMemoryKind.directory': ['目录', 'Folder'],
+  'managerMemoryKind.habit': ['习惯', 'Habit'],
+  'managerMemoryKind.lesson': ['经验', 'Lesson'],
+  managerMemoryAll: ['全部', 'All'],
   managerReviewTitle: ['任务验收', 'Task review'],
   managerComplete: ['完成任务', 'Complete task'],
   managerResults: ['运行结果', 'Results'],
@@ -803,6 +817,7 @@ const TEXT = {
   'managerUnitState.done': ['完成', 'Done'],
   'managerUnitState.failed': ['失败', 'Failed'],
   'userError.taskBusy': ['任务 {task} 还有工作单元在运行，等它们结束再完成任务。', USER_ERRORS.taskBusy[1]],
+  'userError.unknownMemory': ['找不到这条记忆：{memory}。', USER_ERRORS.unknownMemory[1]],
 } as const satisfies Record<string, readonly [string, string]>
 export type DshSuperagentKey = keyof typeof TEXT
 const language = (index: 0 | 1) => Object.fromEntries(Object.entries(TEXT).map(([key, pair]) => [key, pair[index]])) as Record<DshSuperagentKey, string>

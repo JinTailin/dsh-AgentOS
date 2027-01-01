@@ -12,7 +12,7 @@ import { policyVersion } from '../policy.ts'
 import { SettingsConflict, type Settings } from './settings.ts'
 import { SetupError, type SetupProblem } from '../setup.ts'
 import { UserError, type EngineForPeople, type ManagerForPeople, type ManagerForRead, type Ticket } from '../core/index.ts'
-import { managerView, managerSession } from './views/manager.ts'
+import { managerView, memoriesView, managerSession } from './views/manager.ts'
 import type { ManagerRuntime } from './manager-runtime.ts'
 import type { Deployment, Machine } from '../deployment.ts'
 import type { DshExecutor } from '../executor/dsh.ts'
@@ -40,7 +40,7 @@ export interface HttpHost {
   readonly settings: Pick<Settings, 'view' | 'save' | 'pause' | 'sync' | 'refreshLabels'>
   readonly engine: EngineForPeople
   readonly manager: ManagerForPeople & ManagerForRead
-  readonly managerRuntime: Pick<ManagerRuntime, 'start' | 'refine' | 'stop'>
+  readonly managerRuntime: Pick<ManagerRuntime, 'start' | 'refine' | 'stop' | 'learn'>
   /** Whether a Session is loaded in DSH now, through the agents service. */
   loaded(sessionId: string): boolean
   readonly executor: Pick<DshExecutor, 'activeCount'>
@@ -168,12 +168,15 @@ function routes(runtime: HttpHost): Routes {
     'POST manager/units/:id/stop': ({ params }) => { runtime.manager.stopUnit(params.id, 'Stopped by a person'); runtime.managerRuntime.stop(params.id); return { stopped: true } },
     'POST manager/tasks/:id/complete': ({ params }) => {
       const task = runtime.manager.completeTask(params.id)
+      runtime.managerRuntime.learn(task.id)
       return { id: task.id, state: task.state as 'completed' }
     },
     'POST manager/tasks/:id/refine': async ({ params, body }) => {
       const request = z.object({ requirement: z.string().trim().min(1).max(4000) }).strict().parse(await body())
       return runtime.managerRuntime.refine(params.id, request.requirement)
     },
+    'GET manager/memories': () => memoriesView({ manager: runtime.manager }),
+    'DELETE manager/memories/:id': ({ params }) => { runtime.manager.forget(params.id); return { forgotten: true } },
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),

@@ -1,6 +1,6 @@
 /** Ports the core depends on. Sources, policies, assessors, executors, and channels are project-specific. */
-import type { Agent, Assignment, ChannelRef, Decision, DecisionKind, Mandate, MandateBasis, Strength, Task, Thread, Ticket, TicketEndBy, TicketOutcome,
-  Trigger, WorkUnit } from './model.ts'
+import type { Agent, Assignment, ChannelRef, Decision, DecisionKind, Mandate, MandateBasis, Memory, Strength, Task, Thread, Ticket, TicketEndBy,
+  TicketOutcome, Trigger, WorkUnit } from './model.ts'
 import type { Reason } from './reasons.ts'
 
 /** Gate admission result: either inadmissible with a reason code, or admissible with strength and MandateBasis. */
@@ -142,5 +142,9 @@ export interface Repositories {
     getWorkUnit(id: string): WorkUnit | undefined
     saveWorkUnit(unit: WorkUnit): void
     listWorkUnits(taskId?: string): WorkUnit[]
+    getMemory(id: string): Memory | undefined
+    saveMemory(memory: Memory): void
+    listMemories(): Memory[]
+    deleteMemory(id: string): void
   }
 }

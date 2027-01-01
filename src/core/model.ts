@@ -94,6 +94,31 @@ export interface WorkUnitPlan {
   tags?: AgentTag[]
 }
 
+/** What kind of knowledge a Manager memory carries. */
+export type MemoryKind = 'directory' | 'habit' | 'lesson'
+/**
+ * One compact thing the Manager learned from a finished task: where a kind of work lives (`directory`), how the person
+ * likes it (`habit`), or what went right or wrong (`lesson`). The Manager retrieves the relevant ones before planning a
+ * task, so it knows the computer's folders and the person's ways without asking again.
+ */
+export interface Memory {
+  id: string
+  kind: MemoryKind
+  /** The knowledge itself, one or two sentences. */
+  text: string
+  /** The workspace directory it concerns, when it names one. */
+  directory?: string
+  /** Keywords the Manager wrote for retrieval, such as `量子力学`, `homework`, `markdown`. */
+  keywords: string[]
+  /** The task this memory was learned from. */
+  taskId: string
+  /** How many times the Manager has retrieved this memory. */
+  useCount: number
+  lastUsedAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
 /** Stable key of a thread across the whole domain. */
 export const threadKey = (ref: ThreadRef): string => `${ref.source}:${ref.id}`
 /**

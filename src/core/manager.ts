@@ -1,7 +1,7 @@
 /** Manager: runs a person's tasks by assigning work units to sub-agents, which it reuses by their summaries. */
 import { UserError } from './errors.ts'
 import { uid } from './ids.ts'
-import type { Agent, Task, WorkUnit, WorkUnitPlan } from './model.ts'
+import type { Agent, Memory, MemoryKind, Task, WorkUnit, WorkUnitPlan } from './model.ts'
 import type { Repositories } from './ports.ts'
 
 /**
@@ -177,8 +177,62 @@ export class Manager {
       return updated
     })
   }
+
+  // Memories: compact knowledge the Manager learned, retrievable by keyword or directory before planning.
+
+  /** Saves a memory the Manager learned from `taskId`; its id is derived from the task and the text, so a repeated save
+   *  keeps the first memory. Returns the stored memory. */
+  remember(taskId: string, memory: { kind: MemoryKind; text: string; directory?: string; keywords?: string[] }): Memory {
+    const text = memory.text.trim()
+    if (!text) throw new UserError('planIncomplete')
+    this.getTask(taskId)
+    const at = this.now()
+    const id = uid('mem')
+    const stored: Memory = { id, kind: memory.kind, text, ...(memory.directory?.trim() ? { directory: memory.directory.trim() } : {}),
+      keywords: [...new Set((memory.keywords ?? []).map(item => item.trim()).filter(Boolean))], taskId, useCount: 0, createdAt: at, updatedAt: at }
+    return this.repo.atomic(() => { this.repo.manager.saveMemory(stored); return stored })
+  }
+  getMemory(id: string): Memory {
+    const memory = this.repo.manager.getMemory(id)
+    if (!memory) throw new UserError('unknownMemory', { memory: id })
+    return memory
+  }
+  listMemories(): Memory[] { return this.repo.manager.listMemories() }
+  /** Deletes a memory a person no longer wants the Manager to use. */
+  forget(id: string): void { this.repo.manager.deleteMemory(id) }
+  /** Notes that a memory was retrieved for planning, so a person sees which ones the Manager relies on. */
+  useMemories(ids: readonly string[]): void {
+    if (!ids.length) return
+    this.repo.atomic(() => {
+      const at = this.now()
+      for (const id of ids) {
+        const memory = this.repo.manager.getMemory(id)
+        if (!memory) continue
+        this.repo.manager.saveMemory({ ...memory, useCount: memory.useCount + 1, lastUsedAt: at, updatedAt: at })
+      }
+    })
+  }
+  /**
+   * The memories most relevant to a task: those whose keyword or directory appears in `goal` (or in the earliest
+   * refinement), newest first; unused ones still count, so a fresh memory is not hidden behind the score alone.
+   */
+  relevantMemories(goal: string, limit = 8): Memory[] {
+    const haystack = goal.toLowerCase()
+    const scored = this.repo.manager.listMemories().map(memory => {
+      let score = 0
+      for (const keyword of memory.keywords) if (keyword && haystack.includes(keyword.toLowerCase())) score += 2
+      if (memory.directory && haystack.includes(memory.directory.toLowerCase())) score += 3
+      for (const word of memory.text.split(/[\s,，、;；]+/).filter(word => word.length >= 2)) {
+        if (haystack.includes(word.toLowerCase())) score += 0.5
+      }
+      return { memory, score }
+    })
+    return scored.filter(item => item.score > 0).sort((a, b) => b.score - a.score || b.memory.updatedAt.localeCompare(a.memory.updatedAt))
+      .slice(0, limit).map(item => item.memory)
+  }
 }
 
 export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit' | 'completeTask' | 'requestRefinement'>
 export type ManagerForExecutor = Pick<Manager, 'unitStarted' | 'unitSettled'>
-export type ManagerForRead = Pick<Manager, 'getTask' | 'getAgent' | 'getWorkUnit' | 'listTasks' | 'listAgents' | 'listWorkUnits'>
+export type ManagerForRead = Pick<Manager, 'getTask' | 'getAgent' | 'getWorkUnit' | 'listTasks' | 'listAgents' | 'listWorkUnits'
+  | 'getMemory' | 'listMemories' | 'relevantMemories' | 'remember' | 'forget' | 'useMemories'>

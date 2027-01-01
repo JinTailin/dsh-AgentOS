@@ -402,6 +402,8 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'POST manager/units/:id/stop': { answer: () => ({ stopped: true }) },
   'POST manager/tasks/:id/complete': { answer: () => ({ id: 'task', state: 'completed' }) },
   'POST manager/tasks/:id/refine': { body: true, answer: () => ({ task: {}, units: [] }) },
+  'GET manager/memories': { answer: () => [] },
+  'DELETE manager/memories/:id': { answer: () => ({ forgotten: true }) },
 }
 
 function match(method: string, segments: string[]) {

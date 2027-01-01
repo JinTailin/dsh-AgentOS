@@ -88,6 +88,7 @@ export class Store implements Repositories {
             CREATE TABLE IF NOT EXISTS manager_agent (id TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS manager_work_unit (id TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS manager_work_unit_task ON manager_work_unit(task);
+            CREATE TABLE IF NOT EXISTS manager_memory (id TEXT PRIMARY KEY, value TEXT NOT NULL);
           `)
           this.addColumns()
           if (migrating) migrateTo11(this)
@@ -281,6 +282,16 @@ export class Store implements Repositories {
       ? this.db.prepare('SELECT value FROM manager_work_unit WHERE task=? ORDER BY rowid').all(taskId)
       : this.db.prepare('SELECT value FROM manager_work_unit ORDER BY rowid').all())
       .map(row => JSON.parse(String(row.value)) as import('../core/index.ts').WorkUnit),
+    getMemory: (id: string): import('../core/index.ts').Memory | undefined => {
+      const row = this.db.prepare('SELECT value FROM manager_memory WHERE id=?').get(id)
+      return row ? JSON.parse(String(row.value)) as import('../core/index.ts').Memory : undefined
+    },
+    saveMemory: (memory: import('../core/index.ts').Memory): void => {
+      this.db.prepare('INSERT INTO manager_memory VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value').run(memory.id, JSON.stringify(memory))
+    },
+    listMemories: (): import('../core/index.ts').Memory[] =>
+      this.db.prepare('SELECT value FROM manager_memory ORDER BY rowid DESC').all().map(row => JSON.parse(String(row.value)) as import('../core/index.ts').Memory),
+    deleteMemory: (id: string): void => { this.db.prepare('DELETE FROM manager_memory WHERE id=?').run(id) },
   }
   /** Read-only queries for management views, orchestrator tools, and source polling (see `storeReads`). */
   readonly read: ReturnType<typeof storeReads>
