@@ -11,6 +11,7 @@ import type { Sessions } from './sessions.ts'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
 import { extractMemories, extractMerges, extractPlan, extractRecovery, recoveryUnits } from './manager-plan.ts'
+import { transient } from '../executor/dsh.ts'
 
 /** A question a sub-agent asks with the host's `ask_user_question` tool, as the user-questions seam carries it. */
 interface UserQuestionItem { id: string; question: string; detail?: string; header?: string;
@@ -74,14 +75,22 @@ export class ManagerRuntime {
   private readonly sessionUnits = new Map<string, string>()
   /** The last error a worker Session reported, by Session id, and the last turn-end reason it recorded. */
   private readonly workerErrors = new Map<string, string>()
+  /** Whether the worker Session's last error was transient (a rate limit, network failure or provider 5xx). */
+  private readonly workerTransient = new Map<string, boolean>()
   private readonly turnEnds = new Map<string, string>()
   /** How many times the Manager recovered a unit after its sub-agent failed. */
   private static readonly MAX_RECOVERIES = 2
+  /** How many times a transient failure (rate limit, network, 5xx) is retried without asking the Manager. */
+  private static readonly MAX_TRANSIENT_RETRIES = 5
+  /** Backoff before the nth transient retry: 15s, 30s, 60s, 120s, 240s. */
+  private static transientDelay(attempt: number): number { return 15_000 * 2 ** Math.min(attempt, 4) }
   constructor(private readonly host: ManagerHost) {
     // Monitor the sub-agents: remember each worker Session's last error and how its last turn ended, so a failed turn
     // can be told from a completed one when the Session goes idle.
     host.context.on('agent/error', ({ agent, error }) => {
-      this.workerErrors.set(agent.id, error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      this.workerErrors.set(agent.id, message)
+      this.workerTransient.set(agent.id, transient(error) || transient(message))
     })
     host.context.on('session/event', (session, event) => {
       if (event.type === 'turn/end') this.turnEnds.set(session.id, event.data.reason?.kind ?? '')
@@ -125,10 +134,29 @@ export class ManagerRuntime {
       agents, memories, note: 'Plan this task into work units. Reuse an agent whose summary matches; otherwise give a name, directory and summary. '
         + 'Use the memories about folders and the person\'s ways. '
         + 'Answer with JSON: {"units":[{"title","instructions","reuse_agent_id"?,"agent_name"?,"directory"?,"summary"?,"tags"?}]}' })
-    await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
-    await agent.whenIdle()
+    await this.turn(agent.id, requestId, prompt)
     const text = lastAssistantText(agent)
     return extractPlan(text)
+  }
+
+  /**
+   * Sends a request to the Manager Session and waits for its turn. A transient failure (a rate limit, network, 5xx) is
+   * retried with backoff, the same request idempotently, before giving up.
+   */
+  private async turn(sessionId: string, requestId: string, text: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      this.workerErrors.delete(sessionId)
+      this.workerTransient.delete(sessionId)
+      await this.host.sessions.prompt(sessionId, `${requestId}:${attempt}`, text, 'queue')
+      const agent = this.host.context.agents.get(sessionId as SessionId)
+      await agent?.whenIdle()
+      const error = this.workerErrors.get(sessionId)
+      if (!error || !(this.workerTransient.get(sessionId) ?? transient(error))) return
+      if (attempt >= ManagerRuntime.MAX_TRANSIENT_RETRIES) return
+      const wait = ManagerRuntime.transientDelay(attempt)
+      this.host.context.logger.warn('dsh-superagent: retrying Manager turn %s after a transient failure in %ds: %s', requestId, wait / 1000, error)
+      await new Promise(resolve => setTimeout(resolve, wait))
+    }
   }
 
   /**
@@ -169,8 +197,7 @@ export class ManagerRuntime {
       note: 'A person reviewed the task and gave a further requirement. Decide whether to refine the same sub-agent\'s work '
         + '(reuse its agent_id, an agent already has its session, directory and summary) or assign another agent. '
         + 'Answer with the full plan of new units: {"units":[{"title","instructions","reuse_agent_id"?,"agent_name"?,"directory"?,"summary"?,"tags"?}]}' })
-    await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
-    await agent.whenIdle()
+    await this.turn(agent.id, requestId, prompt)
     return extractPlan(lastAssistantText(agent))
   }
 
@@ -208,13 +235,14 @@ export class ManagerRuntime {
       this.host.manager.unitStarted(unit.id)
       // Errors and turn ends from before this turn belong to an earlier turn, not to this launch.
       this.workerErrors.delete(session.id)
+      this.workerTransient.delete(session.id)
       this.turnEnds.delete(session.id)
       await this.host.sessions.prompt(session.id, key('unit', unit.id), JSON.stringify({ kind: 'work_unit', unit_id: unit.id,
         task_id: unit.taskId, title: unit.title, instructions: unit.instructions, agent_summary: agent.summary }), 'queue')
       await session.whenIdle()
       if (this.host.closing() || controller.signal.aborted) return
       const failure = this.turnFailure(session.id)
-      if (failure) { await this.recover(unit, failure, session); return }
+      if (failure) { await this.recover(unit, failure.message, failure.transient, session); return }
       const text = lastAssistantText(session)
       this.host.manager.unitSettled(unit.id, 'done', text || `Finished: ${unit.title}`, sessionUsage(session))
     })().catch(error => {
@@ -235,11 +263,13 @@ export class ManagerRuntime {
   }
 
   /** Whether the turn the worker just ran failed, and why; undefined when it completed. */
-  private turnFailure(sessionId: string): string | undefined {
+  private turnFailure(sessionId: string): { message: string; transient: boolean } | undefined {
     const error = this.workerErrors.get(sessionId)
     const turnEnd = this.turnEnds.get(sessionId)
-    if (error) return error
-    if (turnEnd && turnEnd !== 'completed' && turnEnd !== 'max-tokens') return `The turn ended as ${turnEnd}`
+    if (error) return { message: error, transient: this.workerTransient.get(sessionId) ?? transient(error) }
+    if (turnEnd && turnEnd !== 'completed' && turnEnd !== 'max-tokens') {
+      return { message: `The turn ended as ${turnEnd}`, transient: transient(turnEnd) }
+    }
     return undefined
   }
 
@@ -264,10 +294,24 @@ export class ManagerRuntime {
    * whether to resume the same agent (with new instructions), reassign the work, or give up. Resuming re-runs the unit in
    * the same Session, so the agent keeps its context; the Manager sees one more attempt is recorded.
    */
-  private async recover(unit: WorkUnit, failure: string, session: Agent): Promise<void> {
+  private async recover(unit: WorkUnit, failure: string, isTransient: boolean, session: Agent): Promise<void> {
     const agent = this.host.manager.getAgent(unit.agentId)
     const attempts = unit.attempts ?? 0
     this.host.manager.unitSettled(unit.id, 'failed', `Failed: ${failure}`)
+    // A rate limit, network hiccup or provider 5xx is transient: retry the same sub-agent after a backoff, without
+    // bothering the Manager (whose own request may be rate limited too).
+    if (isTransient) {
+      if (attempts >= ManagerRuntime.MAX_TRANSIENT_RETRIES) return
+      const recovering = this.host.manager.unitRecovering(unit.id, failure)
+      const wait = ManagerRuntime.transientDelay(attempts)
+      const retry = { kind: 'work_unit', unit_id: unit.id, task_id: unit.taskId, title: unit.title,
+        instructions: `${unit.instructions}\n\n(Your previous turn failed with a transient error: ${failure}. Continue from where you stopped.)`,
+        agent_summary: agent.summary, recovery: true }
+      this.host.context.logger.warn('dsh-superagent: retrying unit %s after a transient failure in %ds (attempt %d/%d)', unit.id, wait / 1000,
+        attempts + 1, ManagerRuntime.MAX_TRANSIENT_RETRIES)
+      setTimeout(() => { this.launchWithText(recovering, retry) }, wait)
+      return
+    }
     if (attempts >= ManagerRuntime.MAX_RECOVERIES) return
     const manager = await this.ensure()
     const requestId = key('manager-recovery', unit.id, String(attempts))
@@ -279,8 +323,7 @@ export class ManagerRuntime {
         + 'Answer JSON only.' })
     let decision
     try {
-      await this.host.sessions.prompt(manager.id, requestId, prompt, 'queue')
-      await manager.whenIdle()
+      await this.turn(manager.id, requestId, prompt)
       decision = extractRecovery(lastAssistantText(manager))
     } catch (error) {
       this.host.context.logger.warn('dsh-superagent: Manager recovery failed for %s: %s', unit.id, String(error))
@@ -310,12 +353,13 @@ export class ManagerRuntime {
       this.sessionUnits.set(session.id, unit.id)
       this.host.manager.unitStarted(unit.id)
       this.workerErrors.delete(session.id)
+      this.workerTransient.delete(session.id)
       this.turnEnds.delete(session.id)
       await this.host.sessions.prompt(session.id, key('unit', unit.id, String(unit.attempts ?? 0)), JSON.stringify(message), 'queue')
       await session.whenIdle()
       if (this.host.closing() || controller.signal.aborted) return
       const failure = this.turnFailure(session.id)
-      if (failure) { await this.recover(unit, failure, session); return }
+      if (failure) { await this.recover(unit, failure.message, failure.transient, session); return }
       const text = lastAssistantText(session)
       this.host.manager.unitSettled(unit.id, 'done', text || `Finished: ${unit.title}`, sessionUsage(session))
     })().catch(error => {
@@ -411,8 +455,7 @@ export class ManagerRuntime {
         + 'fold the others into its text, drop_ids the rest), and drop exact duplicates. Leave distinct memories alone. '
         + 'Each merged text at most 200 characters, in the person\'s language. Answer JSON only: '
         + '{"merges":[{"keep_id":"mem-…","drop_ids":["mem-…"],"text":"…","directory"?,"keywords"?}]}; answer {"merges":[]} when nothing should merge.' })
-    await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
-    await agent.whenIdle()
+    await this.turn(agent.id, requestId, prompt)
     const merges = extractMerges(lastAssistantText(agent))
     let merged = 0, removed = 0
     for (const plan of merges) {
@@ -452,8 +495,7 @@ export class ManagerRuntime {
         + 'where this kind of work lives (kind directory, with its directory), the person\'s habits, and lessons from what '
         + 'a refinement asked for. Each text at most 200 characters, in the person\'s language. Skip anything already in '
         + 'existing_memories. Answer with JSON only: {"memories":[{"kind":"directory|habit|lesson","text","directory"?,"keywords"?}]}' })
-    await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
-    await agent.whenIdle()
+    await this.turn(agent.id, requestId, prompt)
     const items = extractMemories(lastAssistantText(agent))
     const seen = new Set(this.host.manager.listMemories().map(memory => memory.text))
     for (const item of items) {

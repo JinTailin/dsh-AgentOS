@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Manager, MemoryRepositories, UserError } from '../src/core/index.ts'
 import { extractMemories, extractMerges, extractPlan, extractRecovery, recoveryUnits } from '../src/app/manager-plan.ts'
+import { transient } from '../src/executor/dsh.ts'
 
 const setup = () => {
   let clock = Date.parse('2026-01-01T00:00:00Z')
@@ -121,9 +122,9 @@ describe('Manager memory', () => {
     const manager = setup()
     const task = manager.submitTask('write the quantum mechanics homework', '/home/trandas/quantum')
     const memory = manager.remember(task.id, { kind: 'directory', text: 'Quantum mechanics homework lives here',
-      directory: '/home/trandas/quantum', keywords: ['quantum', 'homework', '閲忓瓙鍔涘'] })
+      directory: '/home/trandas/quantum', keywords: ['quantum', 'homework', '闁插繐鐡欓崝娑橆劅'] })
     expect(manager.listMemories()).toHaveLength(1)
-    expect(manager.relevantMemories('please do my 閲忓瓙鍔涘 homework').map(item => item.id)).toContain(memory.id)
+    expect(manager.relevantMemories('please do my 闁插繐鐡欓崝娑橆劅 homework').map(item => item.id)).toContain(memory.id)
     expect(manager.relevantMemories('write /home/trandas/quantum hw2').map(item => item.id)).toContain(memory.id)
     expect(manager.relevantMemories('cook dinner')).not.toContain(memory)
     manager.useMemories([memory.id])
@@ -195,5 +196,14 @@ describe('extractMerges', () => {
     expect(merges).toHaveLength(1)
     expect(merges[0]!.keep_id).toBe('mem-1')
     expect(extractMerges('no json')).toEqual([])
+  })
+})
+
+describe('transient failures', () => {
+  it('recognises the rate-limit error a provider returns as transient', () => {
+    const message = '429 Rate limit exceeded for team: X. Limit type: tokens. Current limit: 5000000, Remaining: 0'
+    expect(transient(message)).toBe(true)
+    expect(transient({ status: 429 })).toBe(true)
+    expect(transient('model not found')).toBe(false)
   })
 })
