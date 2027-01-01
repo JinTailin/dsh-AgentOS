@@ -74,6 +74,23 @@ export function apply(ctx: ClientContext): void {
     document.head.append(style)
     return () => { style.remove() }
   }, 'dsh-superagent: manager styles')
+  // The Agent OS product title, replacing the host's default in the browser tab; re-applied when the app sets it back.
+  ctx.effect(() => {
+    const title = document.createElement('title')
+    title.dataset.dshSuperagent = 'manager'
+    document.head.append(title)
+    let applying = false
+    const apply = () => {
+      if (document.title === 'Agent OS') return
+      applying = true
+      document.title = 'Agent OS'
+      applying = false
+    }
+    const observer = new MutationObserver(() => { if (!applying) apply() })
+    observer.observe(document.head, { childList: true, characterData: true, subtree: true })
+    apply()
+    return () => { observer.disconnect(); title.remove() }
+  }, 'dsh-superagent: agent os title')
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: MANAGER_ID, locale: NS, inject: () => ({}) },
     (props: { t: T }) => <ManagerMounted ctx={ctx} t={props.t} />))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: MANAGER_ID, order: 5,

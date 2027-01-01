@@ -70,6 +70,37 @@ export const MemoryItemSchema = z.object({
 export const MemoryAnswerSchema = z.object({ memories: z.array(MemoryItemSchema).max(5) }).strict()
 export type MemoryItem = z.infer<typeof MemoryItemSchema>
 
+/** The Manager's decision when a sub-agent failed: resume it, reassign the work, or give up with a reason. */
+export const RecoverySchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('continue'), instructions: z.string().trim().min(1).max(4000),
+    reason: z.string().trim().max(500).optional() }).strict(),
+  z.object({ action: z.literal('reassign'), units: z.array(WorkUnitPlanSchema).min(1).max(12),
+    reason: z.string().trim().max(500).optional() }).strict(),
+  z.object({ action: z.literal('giveup'), reason: z.string().trim().min(1).max(500) }).strict(),
+])
+export type RecoveryDecision = z.infer<typeof RecoverySchema>
+
+/** Extracts the recovery decision a Manager Session's answer carries; throws when none is valid. */
+export function extractRecovery(text: string): RecoveryDecision {
+  const candidates: string[] = []
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    const end = matchingBrace(text, start)
+    if (end > start) candidates.push(text.slice(start, end + 1))
+  }
+  for (const candidate of candidates.reverse()) {
+    let value: unknown
+    try { value = JSON.parse(candidate) } catch { continue }
+    const parsed = RecoverySchema.safeParse(value)
+    if (parsed.success) return parsed.data
+  }
+  throw new Error('The Manager answer holds no recovery decision: expected {"action":"continue|reassign|giveup",…}')
+}
+
+/** Reads a reassign decision's work units into the plans `Manager.dispatchTask` takes. */
+export function recoveryUnits(decision: Extract<RecoveryDecision, { action: 'reassign' }>): WorkUnitPlan[] {
+  return parseUnits(decision.units)
+}
+
 /**
  * Extracts the memories a Manager Session's answer carries: JSON {"memories":[…]}. A malformed or absent answer yields
  * no memories rather than failing the task's completion.

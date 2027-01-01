@@ -120,7 +120,8 @@ export class Manager {
       const unit = this.getWorkUnit(unitId)
       const at = this.now()
       const result = detail.trim().slice(0, 4000)
-      const next: WorkUnit = { ...unit, state, ...(result ? { result } : {}), updatedAt: at }
+      const next: WorkUnit = { ...unit, state, ...(result ? { result } : {}),
+        ...(state === 'failed' && result ? { error: result.slice(0, 600) } : {}), updatedAt: at }
       this.repo.manager.saveWorkUnit(next)
       const agent = this.getAgent(unit.agentId)
       // A finished unit updates its agent's summary; a failed one keeps the summary it was planned with.
@@ -133,6 +134,26 @@ export class Manager {
         ...allSettled ? { state: units.every(item => item.state === 'done') ? 'done' as const : 'failed' as const } : {} }
       this.repo.manager.saveTask(updated)
       return { unit: next, task: updated }
+    })
+  }
+
+  /**
+   * The Manager detected that a running unit's sub-agent failed and will recover it: the unit goes back to `queued`
+   * with one more attempt, so a recovery launch starts a fresh turn in the same sub-agent Session. The agent keeps its
+   * summary and directory; the failure text is recorded until the unit succeeds.
+   */
+  unitRecovering(unitId: string, error: string): WorkUnit {
+    return this.repo.atomic(() => {
+      const unit = this.getWorkUnit(unitId)
+      const at = this.now()
+      const updated: WorkUnit = { ...unit, state: 'queued', attempts: (unit.attempts ?? 0) + 1,
+        ...(error.trim() ? { error: error.trim().slice(0, 600) } : {}), updatedAt: at }
+      this.repo.manager.saveWorkUnit(updated)
+      const task = this.getTask(unit.taskId)
+      const reopened = task.state === 'failed' || task.state === 'done'
+        ? { ...task, state: 'dispatched' as const, updatedAt: at } : { ...task, updatedAt: at }
+      this.repo.manager.saveTask(reopened)
+      return updated
     })
   }
 
@@ -233,6 +254,6 @@ export class Manager {
 }
 
 export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit' | 'completeTask' | 'requestRefinement'>
-export type ManagerForExecutor = Pick<Manager, 'unitStarted' | 'unitSettled'>
+export type ManagerForExecutor = Pick<Manager, 'unitStarted' | 'unitSettled' | 'unitRecovering'>
 export type ManagerForRead = Pick<Manager, 'getTask' | 'getAgent' | 'getWorkUnit' | 'listTasks' | 'listAgents' | 'listWorkUnits'
   | 'getMemory' | 'listMemories' | 'relevantMemories' | 'remember' | 'forget' | 'useMemories'>

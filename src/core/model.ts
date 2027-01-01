@@ -69,6 +69,10 @@ export interface WorkUnit {
   state: 'queued' | 'running' | 'done' | 'failed'
   /** The sub-agent's last words for this unit, or the failure text; what a person reads as its result. */
   result?: string
+  /** How many times the Manager has tried to recover this unit after its sub-agent failed. */
+  attempts?: number
+  /** The last failure the Manager saw, until the unit is recovered or a person takes over. */
+  error?: string
   createdAt: string
   updatedAt: string
 }
