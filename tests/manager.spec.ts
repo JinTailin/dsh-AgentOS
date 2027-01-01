@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+﻿import { describe, expect, it } from 'vitest'
 import { Manager, MemoryRepositories, UserError } from '../src/core/index.ts'
-import { extractMemories, extractPlan } from '../src/app/manager-plan.ts'
+import { extractMemories, extractPlan, extractRecovery, recoveryUnits } from '../src/app/manager-plan.ts'
 
 const setup = () => {
   let clock = Date.parse('2026-01-01T00:00:00Z')
@@ -121,9 +121,9 @@ describe('Manager memory', () => {
     const manager = setup()
     const task = manager.submitTask('write the quantum mechanics homework', '/home/trandas/quantum')
     const memory = manager.remember(task.id, { kind: 'directory', text: 'Quantum mechanics homework lives here',
-      directory: '/home/trandas/quantum', keywords: ['quantum', 'homework', '量子力学'] })
+      directory: '/home/trandas/quantum', keywords: ['quantum', 'homework', '閲忓瓙鍔涘'] })
     expect(manager.listMemories()).toHaveLength(1)
-    expect(manager.relevantMemories('please do my 量子力学 homework').map(item => item.id)).toContain(memory.id)
+    expect(manager.relevantMemories('please do my 閲忓瓙鍔涘 homework').map(item => item.id)).toContain(memory.id)
     expect(manager.relevantMemories('write /home/trandas/quantum hw2').map(item => item.id)).toContain(memory.id)
     expect(manager.relevantMemories('cook dinner')).not.toContain(memory)
     manager.useMemories([memory.id])
@@ -145,5 +145,32 @@ describe('extractMemories', () => {
     expect(memories).toEqual([{ kind: 'habit', text: 'prefers markdown', keywords: ['markdown'] }])
     expect(extractMemories('no json')).toEqual([])
     expect(extractMemories('{"memories":[{"kind":"bogus","text":"x"}]}')).toEqual([])
+  })
+})
+
+describe('recovery', () => {
+  it('records a failed unit, then a recovery attempt that re-queues it and reopens the task', () => {
+    const manager = setup()
+    const task = manager.submitTask('goal', '/repo')
+    const { units } = manager.dispatchTask(task.id, [{ title: 'A', instructions: 'Do A', directory: '/repo', summary: 's' }])
+    manager.unitSettled(units[0]!.id, 'failed', 'boom')
+    expect(manager.getWorkUnit(units[0]!.id)!.state).toBe('failed')
+    expect(manager.getWorkUnit(units[0]!.id)!.error).toBe('boom')
+    const recovering = manager.unitRecovering(units[0]!.id, 'boom')
+    expect(recovering.state).toBe('queued')
+    expect(recovering.attempts).toBe(1)
+    expect(manager.getTask(task.id)!.state).toBe('dispatched')
+    expect(manager.listWorkUnits(task.id)[0]!.state).toBe('queued')
+  })
+})
+
+describe('recovery plan parsing', () => {
+  it('reads continue, reassign and giveup answers, and throws on an empty answer', () => {
+    expect(extractRecovery('{"action":"continue","instructions":"retry"}')).toEqual({ action: 'continue', instructions: 'retry' })
+    expect(extractRecovery('{"action":"giveup","reason":"no way"}')).toEqual({ action: 'giveup', reason: 'no way' })
+    const reassign = extractRecovery('{"action":"reassign","units":[{"title":"T","instructions":"Do","agent_name":"x","directory":"/r","summary":"s"}]}')
+    expect(reassign.action).toBe('reassign')
+    expect(recoveryUnits(reassign as never)).toHaveLength(1)
+    expect(() => extractRecovery('nothing')).toThrow()
   })
 })

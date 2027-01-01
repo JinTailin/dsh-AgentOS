@@ -38,6 +38,22 @@ export function managerView(host: ManagerViewHost) {
 }
 export type ManagerView = ReturnType<typeof managerView>
 
+/** One question a sub-agent asked a person, as the panel reads it. */
+export interface QuestionView {
+  id: string
+  taskId: string
+  unitId: string
+  agentId: string
+  agentName: string
+  directory: string
+  title: string
+  questions: { id: string; question: string; detail?: string; header?: string; options?: { label: string; description?: string }[];
+    multiSelect?: boolean }[]
+  answer?: { id: string; selected: string[]; custom?: string }[]
+  askedAt: string
+  answeredAt?: string
+}
+
 /** One memory as the panel reads it. */
 export interface MemoryView {
   id: string

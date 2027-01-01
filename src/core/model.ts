@@ -26,6 +26,8 @@ export interface Task {
   workUnits: string[]
   /** When a person accepted the task as done. */
   completedAt?: string
+  /** Why the task could not be planned or carried out, when it ended failed without units. */
+  error?: string
   /** Further requirements a person asked for after reviewing its result, oldest first. */
   refinements?: { id: string; text: string; at: string }[]
   createdAt: string

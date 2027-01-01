@@ -36,6 +36,10 @@ export interface SessionsHost {
   environment(ticket: Ticket): Variable[]
   /** Tools to register on the main Session (`ticket === undefined`), on the Manager Session, or on `ticket`'s worker Session. */
   tools(agent: Agent, ticket?: Ticket, manager?: boolean): Tool[]
+  /** A Manager sub-agent asks a person a question; the Manager page shows it and the person's answer comes back here. */
+  askPerson?(agent: Agent, questions: { id: string; question: string; detail?: string; header?: string;
+    options?: { label: string; description?: string }[]; multiSelect?: boolean }[], signal?: AbortSignal):
+    Promise<{ id: string; selected: string[]; custom?: string }[]>
 }
 
 /**
@@ -235,7 +239,10 @@ export class Sessions {
     const host = this.host
     const master = agent.id === host.masterId
     const manager = !master && agent.id.startsWith('manager-')
+    // A Manager sub-agent: a worker Session created for a work unit (`worker-<agent id>`, the agent id is `agent-…`).
+    const managed = !master && !manager && agent.id.startsWith('worker-agent-')
     const ticket = master ? undefined : this.ticketOf(agent)
+    if (managed) { this.managedWorker(agent); return }
     if (!master && !manager && !ticket) { this.limitSubagent(agent); return }
     const binding: SessionBinding = { disposers: [] }
     this.bindings.set(agent, binding)
@@ -264,6 +271,11 @@ export class Sessions {
     if (master) {
       binding.disposers.push(agent.ctx.tools.restrict({ allow: ['skill', 'bash', 'read', 'read_image', 'job_output', 'job_list', 'job_kill'] }),
         agent.ctx.tools.guard(execution => noWait(execution, () => this.routed(agent))))
+    } else if (manager) {
+      // The Manager Session plans and answers JSON; a question to a person is the sub-agents' to ask, not the Manager's.
+      // A question the Manager asked would stall planning with no one watching its Session, so it is refused.
+      binding.disposers.push(agent.ctx.tools.guard(execution => execution.name === 'ask_user_question'
+        ? 'Do not ask a person here. Answer with the JSON the request asks for.' : undefined))
     } else if (!manager) {
       // An Executor Session keeps the profile's work tools it has, which DSH requires to be known; its own tools are not masked.
       binding.disposers.push(...this.workOnly(agent, ticket!.id))
@@ -311,6 +323,25 @@ export class Sessions {
     const ticketId = parent === undefined ? undefined : ticketOfSession(parent)
     if (ticketId === undefined || !this.host.store.tickets.get(ticketId)) return
     this.bindings.set(agent, { disposers: this.workOnly(agent, ticketId), subagent: true })
+  }
+  /**
+   * A Manager sub-agent: the worker Session a work unit runs in (`worker-<agent id>`). It can ask a person a question
+   * through the host's user-questions seam; the Manager page shows the question and takes the answer. The question
+   * tool is registered here, because the worker preset does not carry `ask_user_question` and its tool set is not the
+   * ticket worker's.
+   */
+  private managedWorker(agent: Agent): void {
+    const binding: SessionBinding = { disposers: [] }
+    this.bindings.set(agent, binding)
+    const register = this.registerTool(agent, binding)
+    register('ask_user_question', 'Ask a person a question about missing information, a preference or a decision, and wait for the answer.',
+      z.object({ questions: z.array(z.object({ id: z.string().min(1), question: z.string().min(1), header: z.string().optional(),
+        detail: z.string().optional(), options: z.array(z.object({ label: z.string().min(1), description: z.string().optional() })).optional(),
+        multiSelect: z.boolean().optional() })).min(1) }),
+      async (args, signal) => {
+        const answers = await this.host.askPerson?.(agent, args.questions, signal)
+        return { answers: answers ?? [] }
+      })
   }
   /** Register the skills of a prompt version in the agent's skill scope, in place of an earlier version's. */
   private bindSkills(binding: SessionBinding, version: PromptVersion): void {

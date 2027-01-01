@@ -164,6 +164,17 @@ export class Manager {
     return this.unitSettled(unitId, 'failed', reason).unit
   }
 
+  /** Ends a task that could not be planned, or whose units were never created, with the reason for a person to read. */
+  failTask(taskId: string, error: string): Task {
+    return this.repo.atomic(() => {
+      const task = this.getTask(taskId)
+      const at = this.now()
+      const updated: Task = { ...task, state: 'failed', error: error.trim().slice(0, 600), updatedAt: at }
+      this.repo.manager.saveTask(updated)
+      return updated
+    })
+  }
+
   /**
    * A person accepts a task as finished: it becomes `completed` and the panel no longer shows it. Only a task whose
    * units all settled can be completed.
@@ -253,7 +264,7 @@ export class Manager {
   }
 }
 
-export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit' | 'completeTask' | 'requestRefinement'>
+export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit' | 'completeTask' | 'requestRefinement' | 'failTask'>
 export type ManagerForExecutor = Pick<Manager, 'unitStarted' | 'unitSettled' | 'unitRecovering'>
 export type ManagerForRead = Pick<Manager, 'getTask' | 'getAgent' | 'getWorkUnit' | 'listTasks' | 'listAgents' | 'listWorkUnits'
   | 'getMemory' | 'listMemories' | 'relevantMemories' | 'remember' | 'forget' | 'useMemories'>

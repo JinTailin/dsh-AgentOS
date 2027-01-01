@@ -55,4 +55,10 @@ export const KV = {
   feishu: { chats: record<Record<string, boolean>>('feishu-chats'), history: family<string, [chat: string]>('feishu-history:'),
     topics: family<Record<string, string>, [chat: string]>('feishu-history-threads:'),
     seen: family<string[], [thread: string]>('thread-seen:'), initialized: family<boolean, [thread: string]>('thread-initialized:') },
+  /** Manager: questions a sub-agent asked a person, and the answers given, keyed by the question id. */
+  manager: { questions: family<{ id: string; taskId: string; unitId: string; agentId: string; agentName: string; directory: string;
+    title: string; questions: { id: string; question: string; detail?: string; header?: string;
+      options?: { label: string; description?: string }[]; multiSelect?: boolean }[];
+    answer?: { id: string; selected: string[]; custom?: string }[]; askedAt: string; answeredAt?: string },
+    [id: string]>('manager-question:') },
 }

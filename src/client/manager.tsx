@@ -1,7 +1,7 @@
 /** Manager page: give the Manager a goal, see each task card with its sub-agents and workspaces, and review a task in a
  *  separate window where a person can accept it or ask for further work. */
 import { useState, type FormEvent } from 'react'
-import { usePoll, type ManagerView as ManagerViewData } from './api.ts'
+import { usePoll, type ManagerQuestionView, type ManagerView as ManagerViewData } from './api.ts'
 import { Button, Dot, Icon, Input, Modal, Tag } from './controls.tsx'
 import { usePanel } from './provider.tsx'
 import { MarkdownLite, PageHead, Section, SessionButton, When } from './widgets.tsx'
@@ -10,6 +10,7 @@ import { errorText, type T } from './text.ts'
 type ManagerView = ManagerViewData
 type TaskRow = ManagerView['tasks'][number]
 type UnitRow = TaskRow['units'][number]
+type QuestionRow = ManagerQuestionView[number]
 
 const unitDot = (state: UnitRow['state']) => state === 'running' ? 'ongoing' : state === 'done' ? 'done' : state === 'failed' ? 'error' : 'idle'
 const taskDot = (state: TaskRow['state']) => state === 'done' ? 'done' : state === 'failed' ? 'error' : state === 'dispatched' ? 'ongoing' : 'idle'
@@ -26,8 +27,11 @@ function AgentLine({ unit, taskId }: { unit: UnitRow; taskId: string }) {
       </div>
       <div className="dt-row-meta">
         <span className="dt-mono">{t('managerFolder')} {unit.agent.directory}</span>
+        {(unit.attempts ?? 0) > 0 && <span>{t('managerRecoveryAttempts', { count: unit.attempts ?? 0 })}</span>}
         <When at={unit.createdAt} />
       </div>
+      {unit.state === 'failed' && unit.error && <p className="dt-banner dt-danger" role="alert">
+        <span className="dt-banner-label">{t('managerUnitFailed')} </span>{unit.error}</p>}
       {unit.result && <div className="dt-row-quote"><MarkdownLite text={unit.result.slice(0, 400)} /></div>}
     </div>
     <div className="dt-row-actions">
@@ -160,6 +164,63 @@ function GoalForm({ onSent, taskCount, agentCount }: { onSent: () => void; taskC
 }
 
 
+/** A sub-agent is waiting for a person's answer: shown prominently at the top of the Manager page. */
+function QuestionsBanner() {
+  const { t, call, notify } = usePanel()
+  const { data, reload } = usePoll(() => call('GET manager/questions'), [])
+  const pending = (data ?? []).filter(item => !item.answer?.length)
+  const [draft, setDraft] = useState<Record<string, { selected: string[]; custom: string }>>({})
+  if (!pending.length) return null
+  const pick = (questionId: string, option: string, multi: boolean) => {
+    setDraft(current => {
+      const entry = current[questionId] ?? { selected: [], custom: '' }
+      const selected = multi ? (entry.selected.includes(option) ? entry.selected.filter(item => item !== option) : [...entry.selected, option])
+        : [option]
+      return { ...current, [questionId]: { ...entry, selected } }
+    })
+  }
+  const write = (questionId: string, custom: string) => {
+    setDraft(current => ({ ...current, [questionId]: { ...(current[questionId] ?? { selected: [], custom: '' }), custom } }))
+  }
+  const answer = (question: QuestionRow, item: QuestionRow['questions'][number]) => {
+    const entry = draft[item.id] ?? { selected: [], custom: '' }
+    call('POST manager/questions/:id/answer', { id: question.id,
+      body: { answers: [{ id: item.id, selected: entry.selected, ...(entry.custom.trim() ? { custom: entry.custom.trim() } : {}) }] } })
+      .then(() => reload(), failure => notify(errorText(failure)))
+  }
+  return <div className="dt-questions" role="alert">
+    <div className="dt-questions-head">
+      <span className="dt-questions-badge">{t('managerQuestionsBadge')}</span>
+      <span className="dt-questions-title">{t('managerQuestionsTitle', { count: pending.length })}</span>
+    </div>
+    <ul className="dt-list">{pending.map(question => <li key={question.id} className="dt-questions-card">
+      <div className="dt-row-meta">
+        <span>{t('managerAgentPrefix')} {question.agentName}</span>
+        <span className="dt-mono">{question.title}</span>
+        <When at={question.askedAt} />
+      </div>
+      {question.questions.map(item => {
+        const entry = draft[item.id] ?? { selected: [], custom: '' }
+        return <div key={item.id} className="dt-question-item">
+          {item.header && <div className="dt-question-header">{item.header}</div>}
+          <div className="dt-question-text">{item.question}</div>
+          {item.detail && <div className="dt-hint">{item.detail}</div>}
+          {item.options && item.options.length > 0 && <div className="dt-question-options">
+            {item.options.map(option => <Button key={option.label} variant={entry.selected.includes(option.label) ? 'primary' : 'outline'}
+              size="sm" title={option.description} onClick={() => pick(item.id, option.label, !!item.multiSelect)}>{option.label}</Button>)}
+          </div>}
+          <div className="dt-question-answer">
+            <input className="dt-memory-search" value={entry.custom} placeholder={t('managerQuestionCustom')}
+              aria-label={t('managerQuestionCustom')} onChange={event => write(item.id, event.target.value)} />
+            <Button variant="primary" size="sm" onClick={() => answer(question, item)}
+              disabled={!entry.selected.length && !entry.custom.trim()}>{t('managerQuestionSend')}</Button>
+          </div>
+        </div>
+      })}
+    </li>)}</ul>
+  </div>
+}
+
 /** The Manager page, opened from the sidebar above the workspace list. */
 export function ManagerPage() {
   const { t, call } = usePanel()
@@ -169,6 +230,7 @@ export function ManagerPage() {
   return <>
     <PageHead title={t('managerTitle')} />
     {error && <p className="dt-error" role="alert">{error.message}</p>}
+    <QuestionsBanner />
     <GoalForm onSent={() => { void reload() }} taskCount={data?.tasks.length ?? 0} agentCount={data?.agents.length ?? 0} />
     {data?.managerSessionId && <div className="dt-row-actions">
       <SessionButton variant="outline" sessionId={data.managerSessionId} label={t('managerOpenManager')} />

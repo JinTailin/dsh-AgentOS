@@ -52,3 +52,15 @@ unit's `title`, `instructions`, `state`, `result` and its `agent_name` and `dire
 Each `text` is one or two sentences in the person's language, at most 200 characters; give `keywords` the person would use
 to ask for this work (such as `量子力学`, `作业`, `markdown`). Do not repeat `existing_memories`. Answer with JSON only:
 {"memories":[{"kind":"directory|habit|lesson","text":"…","directory":"…","keywords":["…"]}]}
+
+A request with `kind: "recovery"` arrives after a sub-agent's turn failed. It carries the unit's `title` and `instructions`,
+the agent card, the `error`, and the sub-agent's `context`: its `last_message`, `recent_tool_calls` and `recent_tool_results`.
+Decide what to do and answer JSON only, one of:
+
+{"action":"continue","instructions":"…"} — resume the same sub-agent; it keeps its session and context. Give concrete
+instructions that address the failure.
+{"action":"reassign","units":[…]} — give the work to other agents, in the plan's shape.
+{"action":"giveup","reason":"…"} — stop trying; a person will see the failure.
+
+Prefer `continue` when the failure looks transient or fixable in the same workspace; reassign when another agent fits
+better; give up when nothing can make progress without a person.

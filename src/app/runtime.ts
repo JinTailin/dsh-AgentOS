@@ -128,7 +128,9 @@ export class Runtime extends Service implements SourceHost {
         lifetime: this.lifetime,
         closing: () => this.closing(), environment,
         tools: (agent, ticket, manager) => ticket ? executorTools(this.toolHost, ticket)
-          : manager ? managerTools({ manager: this.manager }) : mainTools(this.toolHost, agent) })
+          : manager ? managerTools({ manager: this.manager }) : mainTools(this.toolHost, agent),
+        // A Manager sub-agent's question goes to the Manager page; this runtime's ManagerRuntime holds the wait.
+        askPerson: (agent, questions, signal) => this.managerRuntime.askPerson(agent, questions, signal) })
       const policyChanged: EngineForSettings['policyChanged'] = (from, to, effects) => { this.engine.policyChanged(from, to, effects) }
       this.settings = new Settings({ store, sources, engine: { policyChanged }, health: board, context: ctx, lifetime: this.lifetime, sessions,
         sourceHost: this, setup, requestPass: () => { this.passes.request() } })
