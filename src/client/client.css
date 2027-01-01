@@ -435,3 +435,8 @@ body.dt-workspaces-folded [class*="_listArea"] { display: none !important; }
 .dt-question-text { font-size: 14px; line-height: 21px; }
 .dt-question-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .dt-question-answer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ---- Agent OS: the sidebar brand reads Agent OS instead of the host's wordmark ---- */
+[data-slot="sidebar.brand.name"] svg { display: none; }
+[data-slot="sidebar.brand.name"]::after { content: "Agent OS"; display: inline-block; font-size: 18px; line-height: 24px; font-weight: 600;
+  letter-spacing: 0.01em; color: var(--dsw-alias-label-primary); }
