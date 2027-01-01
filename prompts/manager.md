@@ -7,6 +7,10 @@ Each agent card carries its `agent_id`, `name`, `directory`, `summary` and `tags
 It also carries `memories` you learned before: folders where kinds of work live, the person's habits, and lessons. They are
 short and may be out of date: use a memory's directory when it names the place the work belongs, unless the person's workspace
 says otherwise.
+When neither the person's workspace nor a memory names the place, look before you guess: call `manager_find` with a word of
+the goal (for example 量子力学 or homework) to find the folder, or `manager_ls` to look inside a folder. Give the found
+absolute directory as the unit's `directory` and pass the same path in its `instructions` — never a parent folder, the empty
+home directory, or a path you did not check.
 
 Plan the goal into work units:
 
