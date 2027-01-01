@@ -35,11 +35,6 @@ async function render(entry: Entry, props: Record<string, unknown>) {
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
   return { container, dispose: () => { act(() => { root.unmount() }); container.remove() } }
 }
-const openMaster = async (container: HTMLElement) => {
-  const button = [...container.querySelectorAll('button')].find(item => item.textContent === zh.openMaster)!
-  await act(async () => { button.click() })
-  for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-}
 const serve = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
   const path = new URL(url, 'http://127.0.0.1').pathname.replace('/orchestrator/api/', '')
   if (path === 'overview') return Response.json({ problems: [], person: [], executor: { running: 0, queued: 0, maxWorkers: 3, idle: 0 }, flow: { triggers: 0, filtered: 0, judged: 0, accepted: 0, evaluating: 0 }, policyVersion: 'v' })
@@ -49,38 +44,14 @@ const serve = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
 }))
 afterEach(() => { vi.unstubAllGlobals() })
 
-it('registers localized main panels, sidebar entries and the Plugin Manager row page, and no settings section', () => {
+it('registers the Manager main panel and sidebar entry and the Plugin Manager row page, and no settings section', () => {
   const { entries, dictionaries, main, nav } = fixture([])
-  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'main', 'sidebar.panellist', 'sidebar.panellist', 'plugins.row.config'])
-  expect(entries[4]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
+  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'sidebar.panellist', 'plugins.row.config'])
+  expect(entries[2]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
   expect(Object.keys(dictionaries)).toEqual(['dshSuperagent'])
-  expect(main.options).toMatchObject({ key: 'dsh-superagent', locale: 'dshSuperagent' })
-  expect(nav.options).toMatchObject({ id: 'dsh-superagent', order: 10, locale: 'dshSuperagent' })
-  expect(nav.options.label?.()).toBe('Superagent')
-  const manager = entries.filter(entry => entry.options.name === 'main')[1]!
-  expect(manager.options).toMatchObject({ key: 'dsh-manager', locale: 'dshSuperagent' })
-  const managerNav = entries.filter(entry => entry.options.name === 'sidebar.panellist')[1]!
-  expect(managerNav.options).toMatchObject({ id: 'dsh-manager', order: 5, locale: 'dshSuperagent' })
-  expect(managerNav.options.label?.()).toBe('Manager')
-})
-
-it('opens a listed Session through the workspace from the main panel', async () => {
-  serve()
-  const { ctx, main } = fixture(['master'])
-  const view = await render(main, { t })
-  await openMaster(view.container)
-  expect(ctx.uiWorkspace.openSession).toHaveBeenCalledExactlyOnceWith('master')
-  view.dispose()
-})
-
-it('reports a Session missing from the catalog in the interface language', async () => {
-  serve()
-  const { ctx, main } = fixture([])
-  const view = await render(main, { t })
-  await openMaster(view.container)
-  expect(ctx.uiWorkspace.openSession).not.toHaveBeenCalled()
-  expect(document.body.textContent).toContain(zh.sessionNotListed)
-  view.dispose()
+  expect(main.options).toMatchObject({ key: 'dsh-manager', locale: 'dshSuperagent' })
+  expect(nav.options).toMatchObject({ id: 'dsh-manager', order: 5, locale: 'dshSuperagent' })
+  expect(nav.options.label?.()).toBe('Manager')
 })
 
 it('polls one request at a time, keeps the data while new dependencies load, and polls less while hidden', async () => {

@@ -61,6 +61,8 @@ export interface WorkUnit {
   /** Whether the sub-agent was reused from earlier work rather than created for this unit. */
   reused: boolean
   state: 'queued' | 'running' | 'done' | 'failed'
+  /** The sub-agent's last words for this unit, or the failure text; what a person reads as its result. */
+  result?: string
   createdAt: string
   updatedAt: string
 }

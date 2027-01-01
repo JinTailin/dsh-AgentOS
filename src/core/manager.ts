@@ -119,11 +119,12 @@ export class Manager {
     return this.repo.atomic(() => {
       const unit = this.getWorkUnit(unitId)
       const at = this.now()
-      const next: WorkUnit = { ...unit, state, updatedAt: at }
+      const result = detail.trim().slice(0, 4000)
+      const next: WorkUnit = { ...unit, state, ...(result ? { result } : {}), updatedAt: at }
       this.repo.manager.saveWorkUnit(next)
       const agent = this.getAgent(unit.agentId)
       // A finished unit updates its agent's summary; a failed one keeps the summary it was planned with.
-      const summary = state === 'done' ? detail.trim().slice(0, 600) : ''
+      const summary = state === 'done' ? result.slice(0, 600) : ''
       this.repo.manager.saveAgent({ ...agent, summary: summary || agent.summary, updatedAt: at })
       const task = this.getTask(unit.taskId)
       const units = this.repo.manager.listWorkUnits(task.id)

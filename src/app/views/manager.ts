@@ -32,7 +32,7 @@ export function managerView(host: ManagerViewHost) {
     tasks,
     agents: host.manager.listAgents().map((agent: Agent) => ({ ...agentView(host, agent),
       units: units.filter(unit => unit.agentId === agent.id).map(unit => ({ id: unit.id, title: unit.title, state: unit.state,
-        taskId: unit.taskId, createdAt: unit.createdAt })) })),
+        taskId: unit.taskId, createdAt: unit.createdAt, ...(unit.result ? { result: unit.result } : {}) })) })),
   }
 }
 export type ManagerView = ReturnType<typeof managerView>

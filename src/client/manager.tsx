@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { usePoll, type ManagerView as ManagerViewData } from './api.ts'
 import { Button, Dot, Icon, Input, Tag } from './controls.tsx'
 import { usePanel } from './provider.tsx'
-import { PageHead, Section, SessionButton, When } from './widgets.tsx'
+import { MarkdownLite, PageHead, Section, SessionButton, When } from './widgets.tsx'
 import { errorText, type T } from './text.ts'
 
 type ManagerView = ManagerViewData
@@ -20,6 +20,7 @@ function UnitLine({ unit }: { unit: UnitRow }) {
       <div className="dt-row-title">{unit.title}{unit.reused && <Tag tone="neutral">{t('managerReused')}</Tag>}</div>
       <div className="dt-row-meta"><span>{unit.agent.name}</span><span className="dt-mono">{unit.agent.directory}</span>
         <When at={unit.createdAt} /></div>
+      {unit.result && <div className="dt-row-quote"><MarkdownLite text={unit.result.slice(0, 400)} /></div>}
     </div>
     <div className="dt-row-actions">
       <SessionButton variant="outline" sessionId={unit.agentSessionId} label={t('managerOpenAgent')} />
@@ -44,6 +45,15 @@ function AgentCard({ agent, t }: { agent: AgentRow; t: T }) {
     <div className="dt-row-title">{agent.name}<Tag tone="neutral">{agent.tags.map(tag => tag.id).join(' · ') || t('managerNoTags')}</Tag></div>
     <div className="dt-row-meta"><span className="dt-mono">{agent.directory}</span><When at={agent.updated_at} /></div>
     <p className="dt-hint">{agent.summary}</p>
+    {agent.units.length > 0 && <ul className="dt-list">{agent.units.map(unit => <li key={unit.id} className="dt-row">
+      <Dot state={unit.state === 'done' ? 'done' : unit.state === 'failed' ? 'error' : unit.state === 'running' ? 'ongoing' : 'idle'}
+        label={unit.state} />
+      <div className="dt-row-main">
+        <div className="dt-row-title">{unit.title}</div>
+        <div className="dt-row-meta"><When at={unit.createdAt} /></div>
+        {unit.result && <div className="dt-row-quote"><MarkdownLite text={unit.result.slice(0, 400)} /></div>}
+      </div>
+    </li>)}</ul>}
     <div className="dt-row-actions">
       <SessionButton variant="outline" sessionId={agent.sessionId} label={t('managerOpenAgent')} />
     </div>
