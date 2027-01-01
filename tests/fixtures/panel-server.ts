@@ -400,6 +400,8 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'GET manager': { answer: () => ({ managerSessionId: 'manager-master', managerLive: false, tasks: [], agents: [] }) },
   'POST manager/tasks': { body: true, answer: () => ({ task: {}, units: [] }) },
   'POST manager/units/:id/stop': { answer: () => ({ stopped: true }) },
+  'POST manager/tasks/:id/complete': { answer: () => ({ id: 'task', state: 'completed' }) },
+  'POST manager/tasks/:id/refine': { body: true, answer: () => ({ task: {}, units: [] }) },
 }
 
 function match(method: string, segments: string[]) {

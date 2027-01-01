@@ -72,6 +72,39 @@ export class ManagerRuntime {
     return extractPlan(text)
   }
 
+  /**
+   * A person reviewed a task and asked for more: sends the requirement with each agent's work unit (its task and its
+   * output) to the Manager Session, which answers a new plan. The Manager may refine an agent's work (reuse) or assign
+   * other agents. The new work units are dispatched and launched like the first round's.
+   */
+  async refine(taskId: string, requirement: string): Promise<{ task: Task; units: WorkUnit[] }> {
+    const task = this.host.manager.requestRefinement(taskId, requirement)
+    const plan = await this.planRefinement(task, requirement)
+    const dispatched = this.host.manager.dispatchTask(task.id, plan)
+    for (const unit of dispatched.units) this.launch(unit)
+    return { task: dispatched.task, units: dispatched.units }
+  }
+
+  /** Asks the Manager Session to plan the next round for `task` from a person's further requirement. */
+  private async planRefinement(task: Task, requirement: string): Promise<WorkUnitPlan[]> {
+    const agent = await this.ensure()
+    const units = this.host.manager.listWorkUnits(task.id).map(unit => {
+      const item = this.host.manager.getAgent(unit.agentId)
+      return { unit_id: unit.id, title: unit.title, instructions: unit.instructions, state: unit.state,
+        result: unit.result ?? '', agent_id: item.id, agent_name: item.name, directory: item.directory, summary: item.summary }
+    })
+    const requestId = key('manager-refine', task.id, String(task.refinements?.length ?? 0))
+    const prompt = JSON.stringify({ kind: 'refinement', task_id: task.id, goal: task.goal,
+      requirement: task.refinements?.at(-1)?.text ?? requirement, units,
+      agents: this.host.manager.listAgents().map(item => this.agentCard(item)),
+      note: 'A person reviewed the task and gave a further requirement. Decide whether to refine the same sub-agent\'s work '
+        + '(reuse its agent_id, an agent already has its session, directory and summary) or assign another agent. '
+        + 'Answer with the full plan of new units: {"units":[{"title","instructions","reuse_agent_id"?,"agent_name"?,"directory"?,"summary"?,"tags"?}]}' })
+    await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
+    await agent.whenIdle()
+    return extractPlan(lastAssistantText(agent))
+  }
+
   /** Normalized card of an agent, as the Manager Session reads it when deciding whether to reuse one. */
   private agentCard(item: DomainAgent) {
     return { agent_id: item.id, name: item.name, directory: item.directory, summary: item.summary,

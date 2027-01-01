@@ -47,6 +47,8 @@ export interface Api {
   'GET manager': { response: ManagerView }
   'POST manager/tasks': { body: { goal: string; workspace?: string }; response: { task: unknown; units: unknown[] } }
   'POST manager/units/:id/stop': { response: { stopped: true } }
+  'POST manager/tasks/:id/complete': { response: { id: string; state: 'completed' } }
+  'POST manager/tasks/:id/refine': { body: { requirement: string }; response: { task: unknown; units: unknown[] } }
 }
 type Path<K> = K extends `${string} ${infer P}` ? P : never
 type Params<P> = P extends `${string}:${infer Name}/${infer Rest}` ? Record<Name, string> & Params<Rest>

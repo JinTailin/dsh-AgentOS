@@ -19,9 +19,15 @@ export interface Task {
   goal: string
   /** The directory the work belongs in, when the person named one; the Manager may pick another. */
   workspace?: string
-  state: 'accepted' | 'dispatched' | 'done' | 'failed'
+  /** `accepted` before the Manager plans it, `dispatched` while work units run, `done`/`failed` when every unit settled,
+   *  and `completed` once a person accepted it, after which it is no longer shown. */
+  state: 'accepted' | 'dispatched' | 'done' | 'failed' | 'completed'
   /** The work units the Manager decided to run, newest last. */
   workUnits: string[]
+  /** When a person accepted the task as done. */
+  completedAt?: string
+  /** Further requirements a person asked for after reviewing its result, oldest first. */
+  refinements?: { id: string; text: string; at: string }[]
   createdAt: string
   updatedAt: string
 }

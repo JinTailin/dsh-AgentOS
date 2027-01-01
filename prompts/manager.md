@@ -20,3 +20,17 @@ Answer with JSON only, no prose and no code fence:
 {"units":[{"title":"…","instructions":"…","reuse_agent_id":"agent-…","agent_name":"…","directory":"…","summary":"…","tags":[{"id":"…","summary":"…"}]}]}
 
 Every unit has `title` and `instructions`; a unit has either `reuse_agent_id` or `agent_name` with `directory` and `summary`.
+
+A request with `kind: "refinement"` is a person who reviewed a task and gave a further `requirement`. It carries every unit
+of the task: its `title`, `instructions`, `state`, the sub-agent's `agent_name`, `directory`, `summary`, and the `result` the
+sub-agent produced.
+
+Decide the next round:
+
+- To refine the work: reuse a sub-agent whose result should be improved (`reuse_agent_id`), and write the new, specific
+  instructions. Its session, directory and summary stay.
+- To split or redo the work differently: give a new agent its own name, directory and summary, or reuse another agent that
+  fits better.
+- Never repeat a unit whose result already satisfies the requirement; plan only what the requirement still needs.
+
+Answer with JSON only, in the same shape: {"units":[…]}, the new units for this round.

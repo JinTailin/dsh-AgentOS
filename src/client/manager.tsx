@@ -1,7 +1,8 @@
-/** Manager page: give the Manager a goal, watch its work units and sub-agents, and open any agent's Session to intervene. */
+/** Manager page: give the Manager a goal, see each task card with its sub-agents and workspaces, and review a task in a
+ *  separate window where a person can accept it or ask for further work. */
 import { useState, type FormEvent } from 'react'
 import { usePoll, type ManagerView as ManagerViewData } from './api.ts'
-import { Button, Dot, Icon, Input, Tag } from './controls.tsx'
+import { Button, Dot, Icon, Input, Modal, Tag } from './controls.tsx'
 import { usePanel } from './provider.tsx'
 import { MarkdownLite, PageHead, Section, SessionButton, When } from './widgets.tsx'
 import { errorText, type T } from './text.ts'
@@ -9,17 +10,24 @@ import { errorText, type T } from './text.ts'
 type ManagerView = ManagerViewData
 type TaskRow = ManagerView['tasks'][number]
 type UnitRow = TaskRow['units'][number]
-type AgentRow = ManagerView['agents'][number]
 
-function UnitLine({ unit }: { unit: UnitRow }) {
+const unitDot = (state: UnitRow['state']) => state === 'running' ? 'ongoing' : state === 'done' ? 'done' : state === 'failed' ? 'error' : 'idle'
+const taskDot = (state: TaskRow['state']) => state === 'done' ? 'done' : state === 'failed' ? 'error' : state === 'dispatched' ? 'ongoing' : 'idle'
+
+/** One sub-agent's entry inside a task card: its workspace folder and its name, its state and its latest output. */
+function AgentLine({ unit, taskId }: { unit: UnitRow; taskId: string }) {
   const { t, call, notify } = usePanel()
   return <li className="dt-row">
-    <Dot state={unit.state === 'running' ? 'ongoing' : unit.state === 'done' ? 'done' : unit.state === 'failed' ? 'error' : 'idle'}
-      label={unit.state} />
+    <Dot state={unitDot(unit.state)} label={unit.state} />
     <div className="dt-row-main">
-      <div className="dt-row-title">{unit.title}{unit.reused && <Tag tone="neutral">{t('managerReused')}</Tag>}</div>
-      <div className="dt-row-meta"><span>{unit.agent.name}</span><span className="dt-mono">{unit.agent.directory}</span>
-        <When at={unit.createdAt} /></div>
+      <div className="dt-row-title">
+        <span>{t('managerAgentPrefix')} {unit.agent.name}</span>
+        {unit.reused && <Tag tone="neutral">{t('managerReused')}</Tag>}
+      </div>
+      <div className="dt-row-meta">
+        <span className="dt-mono">{t('managerFolder')} {unit.agent.directory}</span>
+        <When at={unit.createdAt} />
+      </div>
       {unit.result && <div className="dt-row-quote"><MarkdownLite text={unit.result.slice(0, 400)} /></div>}
     </div>
     <div className="dt-row-actions">
@@ -30,34 +38,91 @@ function UnitLine({ unit }: { unit: UnitRow }) {
   </li>
 }
 
-function TaskCard({ task }: { task: TaskRow }) {
+/** A task card: the person's goal with every sub-agent it was carried out by, one workspace each. */
+function TaskCard({ task, onReview }: { task: TaskRow; onReview: (id: string) => void }) {
   const { t } = usePanel()
+  const agents = new Set(task.units.map(unit => unit.agentId))
   return <li className="dt-card">
-    <div className="dt-row-title">{task.goal}</div>
-    <div className="dt-row-meta"><Tag tone="neutral">{task.state}</Tag>{task.workspace && <span className="dt-mono">{task.workspace}</span>}
-      <When at={task.createdAt} /></div>
-    {task.units.length > 0 && <ul className="dt-list">{task.units.map(unit => <UnitLine key={unit.id} unit={unit} />)}</ul>}
+    <div className="dt-card-head">
+      <div className="dt-row-title">{task.goal}</div>
+      <div className="dt-row-actions">
+        <Button variant="outline" size="sm" icon={<Icon name="review" size={14} />}
+          onClick={() => { onReview(task.id) }}>{t('managerReview')}</Button>
+      </div>
+    </div>
+    <div className="dt-row-meta">
+      <Tag tone="neutral">{t(`managerTaskState.${task.state}` as T extends (key: infer K) => string ? K : never) }</Tag>
+      <span>{t('managerAgentCount', { count: agents.size })}</span>
+      {task.workspace && <span className="dt-mono">{task.workspace}</span>}
+      <When at={task.createdAt} />
+    </div>
+    {task.units.length > 0 && <ul className="dt-list">{task.units.map(unit => <AgentLine key={unit.id} unit={unit} taskId={task.id} />)}</ul>}
   </li>
 }
 
-function AgentCard({ agent, t }: { agent: AgentRow; t: T }) {
-  return <li className="dt-card">
-    <div className="dt-row-title">{agent.name}<Tag tone="neutral">{agent.tags.map(tag => tag.id).join(' · ') || t('managerNoTags')}</Tag></div>
-    <div className="dt-row-meta"><span className="dt-mono">{agent.directory}</span><When at={agent.updated_at} /></div>
-    <p className="dt-hint">{agent.summary}</p>
-    {agent.units.length > 0 && <ul className="dt-list">{agent.units.map(unit => <li key={unit.id} className="dt-row">
-      <Dot state={unit.state === 'done' ? 'done' : unit.state === 'failed' ? 'error' : unit.state === 'running' ? 'ongoing' : 'idle'}
-        label={unit.state} />
-      <div className="dt-row-main">
-        <div className="dt-row-title">{unit.title}</div>
-        <div className="dt-row-meta"><When at={unit.createdAt} /></div>
-        {unit.result && <div className="dt-row-quote"><MarkdownLite text={unit.result.slice(0, 400)} /></div>}
+/** The review window: one task's detailed results, an accept button, and a box for further requirements. */
+function ReviewModal({ task, onClose, onChanged }: { task: TaskRow; onClose: () => void; onChanged: () => void }) {
+  const { t, call, notify } = usePanel()
+  const [requirement, setRequirement] = useState('')
+  const [busy, setBusy] = useState<'complete' | 'refine' | undefined>(undefined)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const settle = (next: 'complete' | 'refine') => (promise: Promise<unknown>) => {
+    setBusy(next)
+    setError(undefined)
+    promise.then(() => { setBusy(undefined); onChanged(); onClose() })
+      .catch((failure: unknown) => { setBusy(undefined); setError(errorText(failure)) })
+  }
+  const complete = () => { settle('complete')(call('POST manager/tasks/:id/complete', { id: task.id })) }
+  const refine = () => {
+    const text = requirement.trim()
+    if (!text) return
+    settle('refine')(call('POST manager/tasks/:id/refine', { id: task.id, body: { requirement: text } }))
+  }
+  const submit = (event: FormEvent) => { event.preventDefault(); refine() }
+  return <Modal className="dt-review-modal" open onClose={onClose} title={t('managerReviewTitle')} closeLabel={t('close')}
+    footer={<div className="dt-row-buttons">
+      <Button variant="primary" size="sm" icon={<Icon name="decision" size={14} />} disabled={busy !== undefined}
+        onClick={complete}>{t('managerComplete')}</Button>
+      <Button variant="ghost" size="sm" onClick={onClose}>{t('close')}</Button>
+    </div>}>
+    <div className="dt-review-body">
+      <div className="dt-row-title">{task.goal}</div>
+      <div className="dt-row-meta">
+        <Tag tone="neutral">{t('managerTaskState.' + task.state as never)}</Tag>
+        {task.workspace && <span className="dt-mono">{t('managerWorkspace')}: {task.workspace}</span>}
+        <When at={task.createdAt} />
       </div>
-    </li>)}</ul>}
-    <div className="dt-row-actions">
-      <SessionButton variant="outline" sessionId={agent.sessionId} label={t('managerOpenAgent')} />
+      <Section title={t('managerResults')} count={task.units.length}>
+        {task.units.length === 0 ? <p className="dt-hint">{t('managerNoResults')}</p>
+          : <ul className="dt-list">{task.units.map(unit => <li key={unit.id} className="dt-review-result">
+            <div className="dt-review-head">
+              <span className="dt-row-title">{unit.title}</span>
+              <Dot state={unitDot(unit.state)} label={t('managerUnitState.' + unit.state as never)} />
+              {unit.reused && <Tag tone="neutral">{t('managerReused')}</Tag>}
+            </div>
+            <div className="dt-row-meta">
+              <span>{t('managerAgentPrefix')} {unit.agent.name}</span>
+              <span className="dt-mono">{t('managerFolder')} {unit.agent.directory}</span>
+              <When at={unit.updatedAt} />
+            </div>
+            <div className="dt-review-instructions"><span className="dt-hint">{t('managerInstructions')}</span>
+              <MarkdownLite text={unit.instructions} /></div>
+            <div className="dt-review-output"><span className="dt-hint">{t('managerOutput')}</span>
+              {unit.result ? <MarkdownLite text={unit.result} /> : <span className="dt-hint">{t('managerNoOutput')}</span>}</div>
+              <div className="dt-row-actions"><SessionButton variant="outline" sessionId={unit.agentSessionId} label={t('managerOpenAgent')} /></div>
+            </li>)}</ul>}
+      </Section>
+      {error && <p className="dt-error" role="alert">{error}</p>}
+      <form className="dt-review-refine" onSubmit={submit}>
+        <label className="dt-hint" htmlFor="dt-review-requirement">{t('managerRefineLabel')}</label>
+        <textarea id="dt-review-requirement" className="dt-textarea" rows={3} value={requirement}
+          placeholder={t('managerRefinePlaceholder')} onChange={event => setRequirement(event.target.value)} />
+        <div className="dt-row-actions">
+          <Button variant="outline" size="sm" type="submit" disabled={!requirement.trim() || busy !== undefined}>{t('managerRefineSubmit')}</Button>
+        </div>
+      </form>
     </div>
-  </li>
+  </Modal>
 }
 
 function GoalForm({ onSent }: { onSent: () => void }) {
@@ -89,6 +154,8 @@ function GoalForm({ onSent }: { onSent: () => void }) {
 export function ManagerPage() {
   const { t, call } = usePanel()
   const { data, error, reload } = usePoll(() => call('GET manager'), [])
+  const [reviewing, setReviewing] = useState<string | undefined>(undefined)
+  const task = data?.tasks.find(item => item.id === reviewing)
   return <>
     <PageHead title={t('managerTitle')} />
     {error && <p className="dt-error" role="alert">{error.message}</p>}
@@ -98,11 +165,9 @@ export function ManagerPage() {
     </div>}
     <Section title={t('managerTasks')} count={data?.tasks.length}>
       {!data || data.tasks.length === 0 ? <p className="dt-hint">{t('managerNoTasks')}</p>
-        : <ul className="dt-list">{data.tasks.map(task => <TaskCard key={task.id} task={task} />)}</ul>}
+        : <ul className="dt-list">{data.tasks.map(item => <TaskCard key={item.id} task={item} onReview={setReviewing} />)}</ul>}
     </Section>
-    <Section title={t('managerAgents')} count={data?.agents.length}>
-      {!data || data.agents.length === 0 ? <p className="dt-hint">{t('managerNoAgents')}</p>
-        : <ul className="dt-list">{data.agents.map(agent => <AgentCard key={agent.id} agent={agent} t={t} />)}</ul>}
-    </Section>
+    {task && <ReviewModal key={task.id} task={task} onClose={() => { setReviewing(undefined) }}
+      onChanged={() => { void reload() }} />}
   </>
 }

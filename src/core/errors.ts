@@ -48,6 +48,7 @@ export const USER_ERRORS = {
   unknownAgent: ['missing', 'Unknown agent: {agent}'],
   unknownWorkUnit: ['missing', 'Unknown work unit: {unit}'],
   taskClosed: ['refused', 'This task has ended; start a new task'],
+  taskBusy: ['refused', 'Task {task} still has work units running; wait for them to settle before completing it'],
   agentBusy: ['refused', 'Agent {agent} is already running work unit {unit}; wait for it to finish or stop it first'],
   emptyPlan: ['refused', 'The Manager plan has no work units; a task needs at least one'],
   planIncomplete: ['refused', 'A work unit needs a title and instructions, and either an existing agent to reuse or a name and directory for a new one'],

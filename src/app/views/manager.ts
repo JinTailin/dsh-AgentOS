@@ -24,7 +24,8 @@ export function managerView(host: ManagerViewHost) {
     return { ...unit, agent: { id: agent.id, name: agent.name, directory: agent.directory, summary: agent.summary },
       agentSessionId: agent.sessionId }
   }
-  const tasks = host.manager.listTasks().map((task: Task) => ({ ...task,
+  // A task a person completed is no longer shown; the panel shows the work still under a person's review.
+  const tasks = host.manager.listTasks().filter((task: Task) => task.state !== 'completed').map((task: Task) => ({ ...task,
     units: units.filter(unit => unit.taskId === task.id).map(unitRow) }))
   return {
     managerSessionId: managerSession(host.masterId),

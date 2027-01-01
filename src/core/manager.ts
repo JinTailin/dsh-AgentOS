@@ -58,7 +58,7 @@ export class Manager {
   dispatchTask(taskId: string, plan: readonly WorkUnitPlan[]): { task: Task; units: WorkUnit[]; agents: Agent[] } {
     return this.repo.atomic(() => {
       const task = this.getTask(taskId)
-      if (task.state === 'done' || task.state === 'failed') throw new UserError('taskClosed')
+      if (task.state === 'completed') throw new UserError('taskClosed')
       if (!plan.length) throw new UserError('emptyPlan')
       const at = this.now()
       const busy = new Set(this.repo.manager.listWorkUnits().filter(unit => unit.state === 'running' || unit.state === 'queued')
@@ -142,8 +142,43 @@ export class Manager {
     if (unit.state === 'done' || unit.state === 'failed') return unit
     return this.unitSettled(unitId, 'failed', reason).unit
   }
+
+  /**
+   * A person accepts a task as finished: it becomes `completed` and the panel no longer shows it. Only a task whose
+   * units all settled can be completed.
+   * @throws UserError when the task is unknown, still runs, or already completed.
+   */
+  completeTask(taskId: string): Task {
+    return this.repo.atomic(() => {
+      const task = this.getTask(taskId)
+      if (task.state === 'completed') return task
+      if (task.state !== 'done' && task.state !== 'failed') throw new UserError('taskBusy', { task: task.id })
+      const at = this.now()
+      const updated: Task = { ...task, state: 'completed', completedAt: at, updatedAt: at }
+      this.repo.manager.saveTask(updated)
+      return updated
+    })
+  }
+
+  /**
+   * Records a person's further requirement for a task after reviewing its result, so the Manager can plan the next
+   * round: refine the agent's work or assign different agents. The task goes back to `dispatched` on the next plan.
+   */
+  requestRefinement(taskId: string, text: string): Task {
+    const requirement = text.trim()
+    if (!requirement) throw new UserError('planIncomplete')
+    return this.repo.atomic(() => {
+      const task = this.getTask(taskId)
+      if (task.state === 'completed') throw new UserError('taskClosed')
+      const at = this.now()
+      const updated: Task = { ...task, refinements: [...task.refinements ?? [], { id: uid('refine'), text: requirement, at }],
+        updatedAt: at }
+      this.repo.manager.saveTask(updated)
+      return updated
+    })
+  }
 }
 
-export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit'>
+export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit' | 'completeTask' | 'requestRefinement'>
 export type ManagerForExecutor = Pick<Manager, 'unitStarted' | 'unitSettled'>
 export type ManagerForRead = Pick<Manager, 'getTask' | 'getAgent' | 'getWorkUnit' | 'listTasks' | 'listAgents' | 'listWorkUnits'>
