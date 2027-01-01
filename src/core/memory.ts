@@ -1,5 +1,6 @@
 /** In-memory repository implementation for testing and ephemeral engine instances. */
-import { latestAssignment, type Decision, type Thread, type Ticket, type Trigger, type TriggerDisposition } from './model.ts'
+import { latestAssignment, type Agent, type Decision, type Task, type Thread, type Ticket, type Trigger, type TriggerDisposition,
+  type WorkUnit } from './model.ts'
 import type { Repositories } from './ports.ts'
 
 const clone = <T>(value: T): T => structuredClone(value)
@@ -13,8 +14,12 @@ export class MemoryRepositories implements Repositories {
   private readonly threadRows = new Map<string, Thread>()
   private readonly ticketRows = new Map<string, Ticket>()
   private readonly decisionRows = new Map<string, Decision>()
+  private readonly taskRows = new Map<string, Task>()
+  private readonly agentRows = new Map<string, Agent>()
+  private readonly workUnitRows = new Map<string, WorkUnit>()
   atomic<T>(work: () => T): T {
-    const maps: Map<string, unknown>[] = [this.triggerRows, this.dispositions, this.threadRows, this.ticketRows, this.decisionRows]
+    const maps: Map<string, unknown>[] = [this.triggerRows, this.dispositions, this.threadRows, this.ticketRows, this.decisionRows,
+      this.taskRows, this.agentRows, this.workUnitRows]
     const snapshot = maps.map(map => new Map(map))
     try { return work() }
     catch (error) {
@@ -46,5 +51,16 @@ export class MemoryRepositories implements Repositories {
     get: (id: string) => clone(this.decisionRows.get(id)),
     save: (decision: Decision) => { this.decisionRows.set(decision.id, clone(decision)) },
     byThread: (key: string) => [...this.decisionRows.values()].filter(decision => decision.threadKey === key).map(clone),
+  }
+  readonly manager = {
+    getTask: (id: string) => clone(this.taskRows.get(id)),
+    saveTask: (task: Task) => { this.taskRows.set(task.id, clone(task)) },
+    listTasks: () => [...this.taskRows.values()].reverse().map(clone),
+    getAgent: (id: string) => clone(this.agentRows.get(id)),
+    saveAgent: (agent: Agent) => { this.agentRows.set(agent.id, clone(agent)) },
+    listAgents: () => [...this.agentRows.values()].map(clone),
+    getWorkUnit: (id: string) => clone(this.workUnitRows.get(id)),
+    saveWorkUnit: (unit: WorkUnit) => { this.workUnitRows.set(unit.id, clone(unit)) },
+    listWorkUnits: (taskId?: string) => [...this.workUnitRows.values()].filter(unit => taskId === undefined || unit.taskId === taskId).map(clone),
   }
 }

@@ -93,6 +93,44 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
+    # The agent preset of the Manager Session (MANAGER_PRESET in src/app/sessions.ts). The Manager plans a person's goal into
+    # work units and assigns them to sub-agents; it reads the agents and tasks through its own tools and answers JSON, so it
+    # has no file or shell tools of its own and no persona: its prompt is complete.
+    - id: dsh-superagent-manager-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: dsh-superagent-manager
+        name: dsh-superagent Manager
+        description: dsh-superagent 的 Manager Session 专用，不供手动选择。只含规划任务所需的工具，无文件与命令工具。
+        order: 92
+        plugins:
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
           - id: delegation
             name: cordis:group
             group: true

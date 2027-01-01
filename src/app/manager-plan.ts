@@ -1,0 +1,61 @@
+/** Parses and validates the Manager Session's plan into work units for `Manager.dispatchTask`. */
+import { z } from 'zod'
+import type { WorkUnitPlan } from '../core/index.ts'
+
+/** One planned work unit, as the Manager Session answers it. */
+export const WorkUnitPlanSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  instructions: z.string().trim().min(1).max(8000),
+  reuse_agent_id: z.string().trim().min(1).nullish(),
+  agent_name: z.string().trim().min(1).max(80).nullish(),
+  directory: z.string().trim().min(1).nullish(),
+  summary: z.string().trim().max(600).nullish(),
+  tags: z.array(z.object({ id: z.string().trim().min(1).max(60), summary: z.string().trim().max(200) })).nullish(),
+}).strict()
+export const ManagerPlanSchema = z.object({ units: z.array(WorkUnitPlanSchema).min(1).max(12) }).strict()
+export type ManagerPlan = z.infer<typeof ManagerPlanSchema>
+
+/**
+ * Extracts the plan JSON from a Manager Session's answer. The answer may wrap it in prose or a fenced code block; the last
+ * balanced JSON object carrying a `units` array is read. Returns the normalized `WorkUnitPlan`s.
+ * @throws Error when the answer holds no valid plan.
+ */
+export function extractPlan(text: string): WorkUnitPlan[] {
+  const candidates: string[] = []
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    const end = matchingBrace(text, start)
+    if (end > start) candidates.push(text.slice(start, end + 1))
+  }
+  for (const candidate of candidates.reverse()) {
+    let value: unknown
+    try { value = JSON.parse(candidate) } catch { continue }
+    const parsed = ManagerPlanSchema.safeParse(value)
+    if (parsed.success) return parseUnits(parsed.data.units)
+  }
+  throw new Error('The Manager answer holds no plan: expected JSON {"units":[...]} with at least one unit.')
+}
+function parseUnits(units: ManagerPlan['units']): WorkUnitPlan[] {
+  return units.map(unit => ({ title: unit.title, instructions: unit.instructions,
+    ...(unit.reuse_agent_id ? { reuseAgentId: unit.reuse_agent_id } : {}),
+    ...(unit.agent_name ? { agentName: unit.agent_name } : {}),
+    ...(unit.directory ? { directory: unit.directory } : {}),
+    ...(unit.summary ? { summary: unit.summary } : {}),
+    ...(unit.tags ? { tags: unit.tags } : {}) }))
+}
+/** The index of the `}` matching the `{` at `start`, skipping strings; -1 when unbalanced. */
+function matchingBrace(text: string, start: number): number {
+  let depth = 0, quoted = false, escaped = false
+  for (let index = start; index < text.length; index++) {
+    const char = text[index]!
+    if (quoted) {
+      if (escaped) { escaped = false; continue }
+      if (char === '\\') { escaped = true; continue }
+      if (char === '"') quoted = false
+      continue
+    }
+    if (char === '"') { quoted = true; continue }
+    if (char === '{') depth++
+    else if (char === '}') { if (--depth === 0) return index }
+  }
+  return -1
+}

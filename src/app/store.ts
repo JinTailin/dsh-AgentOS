@@ -84,6 +84,10 @@ export class Store implements Repositories {
             CREATE INDEX IF NOT EXISTS trigger_thread_at ON trigger_thread(thread, at);
             CREATE INDEX IF NOT EXISTS decision_thread ON decision(thread);
             CREATE INDEX IF NOT EXISTS effect_due ON effect(kind, due, seq);
+            CREATE TABLE IF NOT EXISTS manager_task (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS manager_agent (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS manager_work_unit (id TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS manager_work_unit_task ON manager_work_unit(task);
           `)
           this.addColumns()
           if (migrating) migrateTo11(this)
@@ -244,6 +248,39 @@ export class Store implements Repositories {
     get: (id: string): Decision | undefined => { const row = this.db.prepare('SELECT value FROM decision WHERE id=?').get(id); return row ? JSON.parse(String(row.value)) as Decision : undefined },
     save: (decision: Decision): void => { this.db.prepare('INSERT INTO decision VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value, thread=excluded.thread').run(decision.id, decision.threadKey, JSON.stringify(decision)) },
     byThread: (threadKeyValue: string): Decision[] => this.db.prepare('SELECT value FROM decision WHERE thread=? ORDER BY rowid').all(threadKeyValue).map(row => JSON.parse(String(row.value)) as Decision),
+  }
+  /** The Manager's records: tasks, sub-agents and their work units, each in its own table (see the `manager` port). */
+  readonly manager = {
+    getTask: (id: string): import('../core/index.ts').Task | undefined => {
+      const row = this.db.prepare('SELECT value FROM manager_task WHERE id=?').get(id)
+      return row ? JSON.parse(String(row.value)) as import('../core/index.ts').Task : undefined
+    },
+    saveTask: (task: import('../core/index.ts').Task): void => {
+      this.db.prepare('INSERT INTO manager_task VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value').run(task.id, JSON.stringify(task))
+    },
+    listTasks: (): import('../core/index.ts').Task[] =>
+      this.db.prepare('SELECT value FROM manager_task ORDER BY rowid DESC').all().map(row => JSON.parse(String(row.value)) as import('../core/index.ts').Task),
+    getAgent: (id: string): import('../core/index.ts').Agent | undefined => {
+      const row = this.db.prepare('SELECT value FROM manager_agent WHERE id=?').get(id)
+      return row ? JSON.parse(String(row.value)) as import('../core/index.ts').Agent : undefined
+    },
+    saveAgent: (agent: import('../core/index.ts').Agent): void => {
+      this.db.prepare('INSERT INTO manager_agent VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value').run(agent.id, JSON.stringify(agent))
+    },
+    listAgents: (): import('../core/index.ts').Agent[] =>
+      this.db.prepare('SELECT value FROM manager_agent ORDER BY rowid').all().map(row => JSON.parse(String(row.value)) as import('../core/index.ts').Agent),
+    getWorkUnit: (id: string): import('../core/index.ts').WorkUnit | undefined => {
+      const row = this.db.prepare('SELECT value FROM manager_work_unit WHERE id=?').get(id)
+      return row ? JSON.parse(String(row.value)) as import('../core/index.ts').WorkUnit : undefined
+    },
+    saveWorkUnit: (unit: import('../core/index.ts').WorkUnit): void => {
+      this.db.prepare('INSERT INTO manager_work_unit VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value, task=excluded.task')
+        .run(unit.id, unit.taskId, JSON.stringify(unit))
+    },
+    listWorkUnits: (taskId?: string): import('../core/index.ts').WorkUnit[] => (taskId
+      ? this.db.prepare('SELECT value FROM manager_work_unit WHERE task=? ORDER BY rowid').all(taskId)
+      : this.db.prepare('SELECT value FROM manager_work_unit ORDER BY rowid').all())
+      .map(row => JSON.parse(String(row.value)) as import('../core/index.ts').WorkUnit),
   }
   /** Read-only queries for management views, orchestrator tools, and source polling (see `storeReads`). */
   readonly read: ReturnType<typeof storeReads>

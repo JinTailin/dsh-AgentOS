@@ -1,0 +1,38 @@
+/** Manager views: tasks, sub-agents (with their summaries and reuse tags), and work units, plus the manager Session. */
+import type { Agent, ManagerForRead, Task, WorkUnit } from '../../core/index.ts'
+
+export interface ManagerViewHost {
+  readonly manager: ManagerForRead
+  readonly masterId: string
+  /** Whether a Session is loaded in DSH now, so the panel can offer to open or intervene in it. */
+  loaded(sessionId: string): boolean
+}
+
+/** The Manager Session's id; one per installation. */
+export const managerSession = (masterId: string): string => `manager-${masterId}`
+
+/** What the panel reads about one sub-agent: its summary, workspace directory, tags, and session for intervention. */
+export function agentView(host: ManagerViewHost, agent: Agent) {
+  return { id: agent.id, name: agent.name, directory: agent.directory, summary: agent.summary, tags: agent.tags,
+    sessionId: agent.sessionId, created_at: agent.createdAt, updated_at: agent.updatedAt, live: host.loaded(agent.sessionId) }
+}
+/** The Manager panel's whole state: the Manager Session, every task with its units, and every sub-agent. */
+export function managerView(host: ManagerViewHost) {
+  const units = host.manager.listWorkUnits()
+  const unitRow = (unit: WorkUnit) => {
+    const agent = host.manager.getAgent(unit.agentId)
+    return { ...unit, agent: { id: agent.id, name: agent.name, directory: agent.directory, summary: agent.summary },
+      agentSessionId: agent.sessionId }
+  }
+  const tasks = host.manager.listTasks().map((task: Task) => ({ ...task,
+    units: units.filter(unit => unit.taskId === task.id).map(unitRow) }))
+  return {
+    managerSessionId: managerSession(host.masterId),
+    managerLive: host.loaded(managerSession(host.masterId)),
+    tasks,
+    agents: host.manager.listAgents().map((agent: Agent) => ({ ...agentView(host, agent),
+      units: units.filter(unit => unit.agentId === agent.id).map(unit => ({ id: unit.id, title: unit.title, state: unit.state,
+        taskId: unit.taskId, createdAt: unit.createdAt })) })),
+  }
+}
+export type ManagerView = ReturnType<typeof managerView>

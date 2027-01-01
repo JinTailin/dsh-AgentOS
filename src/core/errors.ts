@@ -44,6 +44,14 @@ export const USER_ERRORS = {
   sourceNotInstalled: ['refused', 'The {source} Source kind is not installed'],
   noLabels: ['refused', 'This Source has no names to refresh'],
   nothingToSync: ['refused', 'The {source} Source\'s part of the Policy has nothing to sync from, or the Source is off or waiting for setup'],
+  unknownTask: ['missing', 'Unknown task: {task}'],
+  unknownAgent: ['missing', 'Unknown agent: {agent}'],
+  unknownWorkUnit: ['missing', 'Unknown work unit: {unit}'],
+  taskClosed: ['refused', 'This task has ended; start a new task'],
+  agentBusy: ['refused', 'Agent {agent} is already running work unit {unit}; wait for it to finish or stop it first'],
+  emptyPlan: ['refused', 'The Manager plan has no work units; a task needs at least one'],
+  planIncomplete: ['refused', 'A work unit needs a title and instructions, and either an existing agent to reuse or a name and directory for a new one'],
+  reuseMismatch: ['refused', 'Agent {agent} works in {directory}; a reused agent keeps its workspace'],
 } as const satisfies Record<string, readonly ['missing' | 'refused', string]>
 export type UserErrorCode = keyof typeof USER_ERRORS
 

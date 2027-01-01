@@ -10,7 +10,8 @@ import { runAsWorker, sameDirectory, withoutDirectory, workerBin } from './infra
 import { SetupError } from './setup.ts'
 
 const reason = (error: unknown): string => error instanceof Error ? error.message : String(error)
-const absolute = (description: string) => s.string().pattern(/^\//).description(`${description} Absolute path.`)
+// Accept a Unix absolute path (`/...`) or a Windows drive path (`C:\...` or `C:/...`), so the plugin runs on both hosts.
+const absolute = (description: string) => s.string().pattern(/^(?:\/|[A-Za-z]:[\\/])/).description(`${description} Absolute path.`)
 /** Plugin configuration of the dsh-superagent entry. Volatile fields apply without a restart because dsh-superagent reads them on each use; changing `stateDir` remounts the plugin. */
 export const Config = s.object({
   stateDir: absolute('Directory for the database, locks, worker shims, the agent\'s git configuration and, by default, the ticket directories.').required(),
@@ -88,6 +89,11 @@ export async function resolveDeployment(machine: Machine, github: unknown, probe
   const { stateDir } = machine
   const accounts = GithubAccountsSchema.parse(github ?? {})
   const remote = accounts.repository
+  // Agent OS mode: with neither a repository nor a CLI the manager needs no GitHub account, and setup succeeds with an
+  // empty deployment. A GitHub Source that is switched on still needs a repository, which the Source itself reports.
+  if (!remote && !accounts.cli) {
+    return { ...machine, repository: '', github: { cli: '', login: '', noreply: '' } }
+  }
   if (!remote) throw new SetupError('repositoryUnset')
   if (!accounts.cli) throw new SetupError('agentCliUnset')
   let cli: string

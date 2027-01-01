@@ -49,14 +49,19 @@ const serve = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
 }))
 afterEach(() => { vi.unstubAllGlobals() })
 
-it('registers a localized main panel, sidebar entry and Plugin Manager row page, and no settings section', () => {
+it('registers localized main panels, sidebar entries and the Plugin Manager row page, and no settings section', () => {
   const { entries, dictionaries, main, nav } = fixture([])
-  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'sidebar.panellist', 'plugins.row.config'])
-  expect(entries[2]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
+  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'main', 'sidebar.panellist', 'sidebar.panellist', 'plugins.row.config'])
+  expect(entries[4]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
   expect(Object.keys(dictionaries)).toEqual(['dshSuperagent'])
   expect(main.options).toMatchObject({ key: 'dsh-superagent', locale: 'dshSuperagent' })
   expect(nav.options).toMatchObject({ id: 'dsh-superagent', order: 10, locale: 'dshSuperagent' })
   expect(nav.options.label?.()).toBe('Superagent')
+  const manager = entries.filter(entry => entry.options.name === 'main')[1]!
+  expect(manager.options).toMatchObject({ key: 'dsh-manager', locale: 'dshSuperagent' })
+  const managerNav = entries.filter(entry => entry.options.name === 'sidebar.panellist')[1]!
+  expect(managerNav.options).toMatchObject({ id: 'dsh-manager', order: 5, locale: 'dshSuperagent' })
+  expect(managerNav.options.label?.()).toBe('Manager')
 })
 
 it('opens a listed Session through the workspace from the main panel', async () => {

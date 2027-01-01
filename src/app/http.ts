@@ -11,7 +11,9 @@ import { PromptConflict, SKILL_NAME, SKILL_PREFIX, TEAM_SECTIONS, builtInBase, b
 import { policyVersion } from '../policy.ts'
 import { SettingsConflict, type Settings } from './settings.ts'
 import { SetupError, type SetupProblem } from '../setup.ts'
-import { UserError, type EngineForPeople, type Ticket } from '../core/index.ts'
+import { UserError, type EngineForPeople, type ManagerForPeople, type ManagerForRead, type Ticket } from '../core/index.ts'
+import { managerView, managerSession } from './views/manager.ts'
+import type { ManagerRuntime } from './manager-runtime.ts'
 import type { Deployment, Machine } from '../deployment.ts'
 import type { DshExecutor } from '../executor/dsh.ts'
 import type { Health } from '../sources/host.ts'
@@ -37,6 +39,10 @@ export interface HttpHost {
   readonly sessions: Pick<Sessions, 'status' | 'notify' | 'delivery'>
   readonly settings: Pick<Settings, 'view' | 'save' | 'pause' | 'sync' | 'refreshLabels'>
   readonly engine: EngineForPeople
+  readonly manager: ManagerForPeople & ManagerForRead
+  readonly managerRuntime: Pick<ManagerRuntime, 'start' | 'stop'>
+  /** Whether a Session is loaded in DSH now, through the agents service. */
+  loaded(sessionId: string): boolean
   readonly executor: Pick<DshExecutor, 'activeCount'>
   readonly health: Record<string, Health>
   readonly machine: Machine
@@ -154,6 +160,12 @@ function routes(runtime: HttpHost): Routes {
   const promptBody = (input: { body: (maxBytes?: number) => Promise<unknown> }) => input.body(4 * runtime.machine.promptMaxChars.get() + 4096)
   return {
     'GET state': () => stateView(runtime),
+    'GET manager': () => managerView({ manager: runtime.manager, masterId: runtime.masterId, loaded: runtime.loaded }),
+    'POST manager/tasks': async ({ body }) => {
+      const request = z.object({ goal: z.string().trim().min(1).max(4000), workspace: z.string().trim().max(500).optional() }).strict().parse(await body())
+      return runtime.managerRuntime.start(request.goal, request.workspace)
+    },
+    'POST manager/units/:id/stop': ({ params }) => { runtime.manager.stopUnit(params.id, 'Stopped by a person'); runtime.managerRuntime.stop(params.id); return { stopped: true } },
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),

@@ -130,6 +130,8 @@ async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
   await ctx.ready
   // Setup restarts dsh-superagent once it resolves the accounts; until then nothing is polled.
   if (!ctx.configured()) { ctx.report('github', health('paused', 'setupPending')); return }
+  // Agent OS mode: no repository is configured, so the GitHub Source has nothing to watch and stays off.
+  if (!ctx.deployment.repository) { ctx.report('github', health('paused', 'sourceOff')); return }
   while (!signal.aborted) {
     const config = ctx.config<GithubConfig>(SOURCE)
     try {

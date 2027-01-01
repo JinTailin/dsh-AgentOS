@@ -8,6 +8,84 @@ export interface ThreadRef { source: string; id: string }
 /** Write-only address on a thread; the address format belongs to the source. */
 export interface ChannelRef { source: string; thread: string; address: Record<string, string> }
 
+// ---------------------------------------------------------------------------
+// Manager (Agent OS) domain
+// ---------------------------------------------------------------------------
+
+/** A task a person asks the Manager to get done. The Manager splits it into work units for sub-agents. */
+export interface Task {
+  id: string
+  /** What the person asked for, in their words. */
+  goal: string
+  /** The directory the work belongs in, when the person named one; the Manager may pick another. */
+  workspace?: string
+  state: 'accepted' | 'dispatched' | 'done' | 'failed'
+  /** The work units the Manager decided to run, newest last. */
+  workUnits: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+/** The kind of work a sub-agent has done before, so a similar task can reuse it. */
+export interface AgentTag { id: string; summary: string }
+
+/**
+ * A sub-agent: one DSH Session in one workspace directory, with a summary of what it has done. The Manager reuses a
+ * sub-agent whose summary matches a new work unit instead of starting another in the same workspace.
+ */
+export interface Agent {
+  id: string
+  /** The DSH Session the agent runs in (`worker-<id>`); the same Session follows reuse. */
+  sessionId: string
+  /** The workspace directory the agent works in. */
+  directory: string
+  /** The sub-agent's own name, shown in the panel. */
+  name: string
+  /** What this sub-agent is good at, in one or two sentences, written by the Manager. */
+  summary: string
+  /** Task kind ids the Manager labels it with; a new work unit with a matching tag prefers this agent. */
+  tags: AgentTag[]
+  createdAt: string
+  updatedAt: string
+}
+
+/** One unit of work the Manager assigns to a sub-agent. */
+export interface WorkUnit {
+  id: string
+  taskId: string
+  title: string
+  /** The instructions for the sub-agent; it decides how to carry them out in its workspace. */
+  instructions: string
+  /** The sub-agent that carries it out; it may have done earlier work. */
+  agentId: string
+  /** Whether the sub-agent was reused from earlier work rather than created for this unit. */
+  reused: boolean
+  state: 'queued' | 'running' | 'done' | 'failed'
+  createdAt: string
+  updatedAt: string
+}
+
+/** A person's request recorded before the Manager plans it. */
+export interface ManagerTaskInput {
+  goal: string
+  workspace?: string
+}
+
+/** What the Manager proposes for one work unit: reuse an agent, or make a new one in `directory`. */
+export interface WorkUnitPlan {
+  title: string
+  instructions: string
+  /** An existing agent to reuse, when its summary fits the work. */
+  reuseAgentId?: string
+  /** A new agent's name when no existing one fits. */
+  agentName?: string
+  /** A new agent's directory; defaults to the task's workspace. */
+  directory?: string
+  /** The summary the new agent should carry, or the summary a reused agent should keep. */
+  summary?: string
+  tags?: AgentTag[]
+}
+
 /** Stable key of a thread across the whole domain. */
 export const threadKey = (ref: ThreadRef): string => `${ref.source}:${ref.id}`
 /**

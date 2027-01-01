@@ -1,0 +1,148 @@
+/** Manager: runs a person's tasks by assigning work units to sub-agents, which it reuses by their summaries. */
+import { UserError } from './errors.ts'
+import { uid } from './ids.ts'
+import type { Agent, Task, WorkUnit, WorkUnitPlan } from './model.ts'
+import type { Repositories } from './ports.ts'
+
+/**
+ * The Manager's part of the domain. It owns the Task, Agent and WorkUnit aggregates:
+ * - a person's goal becomes a Task, which the Manager plans into WorkUnits;
+ * - each WorkUnit runs in an Agent's own Session and workspace directory;
+ * - an Agent carries a summary of what it does, and the Manager prefers reusing an Agent whose summary fits a work unit.
+ * Only the Manager creates, assigns and settles work; everything else reads.
+ */
+export class Manager {
+  private readonly repo: Repositories
+  private readonly clock: () => string
+  constructor(options: { repo: Repositories; now?: () => string }) {
+    this.repo = options.repo
+    this.clock = options.now ?? (() => new Date().toISOString())
+  }
+  private now(): string { return this.clock() }
+
+  /** Records a person's goal as an accepted task with no work units yet. */
+  submitTask(goal: string, workspace?: string): Task {
+    const text = goal.trim()
+    if (!text) throw new UserError('planIncomplete')
+    const at = this.now()
+    const task: Task = { id: uid('task'), goal: text, ...(workspace?.trim() ? { workspace: workspace.trim() } : {}),
+      state: 'accepted', workUnits: [], createdAt: at, updatedAt: at }
+    return this.repo.atomic(() => { this.repo.manager.saveTask(task); return task })
+  }
+  getTask(id: string): Task {
+    const task = this.repo.manager.getTask(id)
+    if (!task) throw new UserError('unknownTask', { task: id })
+    return task
+  }
+  listTasks(): Task[] { return this.repo.manager.listTasks() }
+  listAgents(): Agent[] { return this.repo.manager.listAgents() }
+  getAgent(id: string): Agent {
+    const agent = this.repo.manager.getAgent(id)
+    if (!agent) throw new UserError('unknownAgent', { agent: id })
+    return agent
+  }
+  getWorkUnit(id: string): WorkUnit {
+    const unit = this.repo.manager.getWorkUnit(id)
+    if (!unit) throw new UserError('unknownWorkUnit', { unit: id })
+    return unit
+  }
+  listWorkUnits(taskId?: string): WorkUnit[] { return this.repo.manager.listWorkUnits(taskId) }
+
+  /**
+   * Plans a task into work units and assigns them in one transaction. A unit naming an existing agent reuses it, keeping
+   * that agent's workspace and session; otherwise the unit creates a new agent in its directory (the task's workspace by
+   * default). A person's goal is only dispatched once the Manager has a plan.
+   * @throws UserError when the task has ended, the plan is empty or incomplete, a reused agent works elsewhere, or an
+   * agent is already running another unit.
+   */
+  dispatchTask(taskId: string, plan: readonly WorkUnitPlan[]): { task: Task; units: WorkUnit[]; agents: Agent[] } {
+    return this.repo.atomic(() => {
+      const task = this.getTask(taskId)
+      if (task.state === 'done' || task.state === 'failed') throw new UserError('taskClosed')
+      if (!plan.length) throw new UserError('emptyPlan')
+      const at = this.now()
+      const busy = new Set(this.repo.manager.listWorkUnits().filter(unit => unit.state === 'running' || unit.state === 'queued')
+        .map(unit => unit.agentId))
+      const units: WorkUnit[] = []
+      for (const item of plan) {
+        const title = item.title?.trim() ?? '', instructions = item.instructions?.trim() ?? ''
+        if (!title || !instructions) throw new UserError('planIncomplete')
+        let agent: Agent
+        if (item.reuseAgentId) {
+          agent = this.getAgent(item.reuseAgentId)
+          if (item.directory?.trim() && item.directory.trim() !== agent.directory) {
+            throw new UserError('reuseMismatch', { agent: agent.id, directory: agent.directory })
+          }
+        } else {
+          const name = item.agentName?.trim() || title
+          const directory = (item.directory ?? task.workspace ?? '').trim()
+          if (!directory) throw new UserError('planIncomplete')
+          const agentId = uid('agent')
+          agent = { id: agentId, sessionId: `worker-${agentId}`, directory, name,
+            summary: item.summary?.trim() || title, tags: item.tags ?? [], createdAt: at, updatedAt: at }
+          this.repo.manager.saveAgent(agent)
+        }
+        const running = this.repo.manager.listWorkUnits().find(unit => unit.agentId === agent.id
+          && (unit.state === 'queued' || unit.state === 'running'))
+        if (busy.has(agent.id) || running) throw new UserError('agentBusy', { agent: agent.id, unit: running?.id ?? '' })
+        busy.add(agent.id)
+        const unit: WorkUnit = { id: uid('unit'), taskId: task.id, title, instructions, agentId: agent.id, reused: !!item.reuseAgentId,
+          state: 'queued', createdAt: at, updatedAt: at }
+        this.repo.manager.saveWorkUnit(unit)
+        units.push(unit)
+      }
+      const updated: Task = { ...task, state: 'dispatched', workUnits: [...task.workUnits, ...units.map(unit => unit.id)], updatedAt: at }
+      this.repo.manager.saveTask(updated)
+      return { task: updated, units, agents: units.map(unit => this.getAgent(unit.agentId)) }
+    })
+  }
+
+  /** The orchestrator's fact that a work unit started running in its agent's Session; the agent's workspace is its directory. */
+  unitStarted(unitId: string): WorkUnit {
+    return this.repo.atomic(() => {
+      const unit = this.getWorkUnit(unitId)
+      if (unit.state === 'done' || unit.state === 'failed') return unit
+      const at = this.now()
+      const updated: WorkUnit = { ...unit, state: 'running', updatedAt: at }
+      this.repo.manager.saveWorkUnit(updated)
+      const agent = this.getAgent(unit.agentId)
+      this.repo.manager.saveAgent({ ...agent, updatedAt: at })
+      return updated
+    })
+  }
+
+  /**
+   * Records a work unit's outcome and updates its agent's summary, so a later similar unit finds the agent again. The task
+   * ends once every one of its units has ended: `done` when all succeeded, else `failed`.
+   */
+  unitSettled(unitId: string, state: 'done' | 'failed', detail: string): { unit: WorkUnit; task: Task } {
+    return this.repo.atomic(() => {
+      const unit = this.getWorkUnit(unitId)
+      const at = this.now()
+      const next: WorkUnit = { ...unit, state, updatedAt: at }
+      this.repo.manager.saveWorkUnit(next)
+      const agent = this.getAgent(unit.agentId)
+      // A finished unit updates its agent's summary; a failed one keeps the summary it was planned with.
+      const summary = state === 'done' ? detail.trim().slice(0, 600) : ''
+      this.repo.manager.saveAgent({ ...agent, summary: summary || agent.summary, updatedAt: at })
+      const task = this.getTask(unit.taskId)
+      const units = this.repo.manager.listWorkUnits(task.id)
+      const allSettled = units.length > 0 && units.every(item => item.state === 'done' || item.state === 'failed')
+      const updated: Task = { ...task, updatedAt: at,
+        ...allSettled ? { state: units.every(item => item.state === 'done') ? 'done' as const : 'failed' as const } : {} }
+      this.repo.manager.saveTask(updated)
+      return { unit: next, task: updated }
+    })
+  }
+
+  /** Stops a running work unit at a person's request; its agent is released for reuse. */
+  stopUnit(unitId: string, reason: string): WorkUnit {
+    const unit = this.getWorkUnit(unitId)
+    if (unit.state === 'done' || unit.state === 'failed') return unit
+    return this.unitSettled(unitId, 'failed', reason).unit
+  }
+}
+
+export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit'>
+export type ManagerForExecutor = Pick<Manager, 'unitStarted' | 'unitSettled'>
+export type ManagerForRead = Pick<Manager, 'getTask' | 'getAgent' | 'getWorkUnit' | 'listTasks' | 'listAgents' | 'listWorkUnits'>

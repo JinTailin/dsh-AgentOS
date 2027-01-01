@@ -397,6 +397,9 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
       skills: Object.fromEntries(skills),
       orchestrator: composePrompt(body, 'orchestrator'), worker: composePrompt(body, 'worker'), scope: '' }
   } },
+  'GET manager': { answer: () => ({ managerSessionId: 'manager-master', managerLive: false, tasks: [], agents: [] }) },
+  'POST manager/tasks': { body: true, answer: () => ({ task: {}, units: [] }) },
+  'POST manager/units/:id/stop': { answer: () => ({ stopped: true }) },
 }
 
 function match(method: string, segments: string[]) {

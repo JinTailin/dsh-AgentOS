@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest'
+import { Manager, MemoryRepositories, UserError } from '../src/core/index.ts'
+import { extractPlan } from '../src/app/manager-plan.ts'
+
+const setup = () => {
+  let clock = Date.parse('2026-01-01T00:00:00Z')
+  const manager = new Manager({ repo: new MemoryRepositories(), now: () => new Date(clock += 1000).toISOString() })
+  return manager
+}
+
+describe('Manager', () => {
+  it('turns a person\'s goal into one unit in a new sub-agent in the task workspace', () => {
+    const manager = setup()
+    const task = manager.submitTask('add a tokenizer', '/repo')
+    expect(task.state).toBe('accepted')
+    const { task: dispatched, units, agents } = manager.dispatchTask(task.id, [
+      { title: 'Tokenizer', instructions: 'Write the tokenizer module', agentName: 'tokenizer', directory: '/repo', summary: 'Builds tokenizers' },
+    ])
+    expect(dispatched.state).toBe('dispatched')
+    expect(units).toHaveLength(1)
+    expect(units[0]!.state).toBe('queued')
+    expect(units[0]!.reused).toBe(false)
+    expect(agents[0]!.directory).toBe('/repo')
+    expect(agents[0]!.summary).toBe('Builds tokenizers')
+    expect(manager.listAgents()).toHaveLength(1)
+  })
+
+  it('reuses an existing sub-agent by its summary, keeping its workspace and Session', () => {
+    const manager = setup()
+    const first = manager.submitTask('first goal', '/repo')
+    const { agents } = manager.dispatchTask(first.id, [
+      { title: 'Tokenizer', instructions: 'Write tokenizer', agentName: 'tokenizer', directory: '/repo', summary: 'Builds tokenizers' },
+    ])
+    const agent = agents[0]!
+    manager.unitSettled(manager.listWorkUnits(first.id)[0]!.id, 'done', 'Tokenizers are built and tested')
+    const second = manager.submitTask('one more tokenizer', '/other')
+    const { units } = manager.dispatchTask(second.id, [
+      { title: 'Second tokenizer', instructions: 'Extend the tokenizer', reuseAgentId: agent.id },
+    ])
+    expect(units[0]!.reused).toBe(true)
+    expect(units[0]!.agentId).toBe(agent.id)
+    expect(manager.getAgent(agent.id)!.directory).toBe('/repo')
+    expect(manager.getAgent(agent.id)!.summary).toBe('Tokenizers are built and tested')
+    expect(manager.listAgents()).toHaveLength(1)
+  })
+
+  it('refuses a plan that reuses an agent in another directory, an empty plan, and an agent already busy', () => {
+    const manager = setup()
+    const task = manager.submitTask('goal', '/repo')
+    const { agents } = manager.dispatchTask(task.id, [{ title: 'A', instructions: 'Do A', directory: '/repo', summary: 's' }])
+    const agent = agents[0]!
+    expect(() => manager.dispatchTask(task.id, [{ title: 'B', instructions: 'Do B', reuseAgentId: agent.id, directory: '/elsewhere' }]))
+      .toThrow(UserError)
+    expect(() => manager.dispatchTask(task.id, [])).toThrow(UserError)
+    const next = manager.submitTask('busy goal', '/repo')
+    expect(() => manager.dispatchTask(next.id, [{ title: 'C', instructions: 'Do C', reuseAgentId: agent.id }])).toThrow(UserError)
+  })
+
+  it('updates the agent summary and ends the task when every unit settled', () => {
+    const manager = setup()
+    const task = manager.submitTask('goal', '/repo')
+    const { units, agents } = manager.dispatchTask(task.id, [
+      { title: 'A', instructions: 'Do A', directory: '/repo', summary: 'old' },
+      { title: 'B', instructions: 'Do B', directory: '/repo2', summary: 'old2' },
+    ])
+    manager.unitStarted(units[0]!.id)
+    expect(manager.getWorkUnit(units[0]!.id)!.state).toBe('running')
+    const settledFirst = manager.unitSettled(units[0]!.id, 'done', 'A finished')
+    expect(settledFirst.task.state).toBe('dispatched')
+    expect(manager.getAgent(agents[0]!.id)!.summary).toBe('A finished')
+    const settledLast = manager.unitSettled(units[1]!.id, 'failed', 'B broke')
+    expect(settledLast.task.state).toBe('failed')
+    expect(() => manager.dispatchTask(task.id, [{ title: 'C', instructions: 'Do C', directory: '/repo' }])).toThrow(UserError)
+  })
+})
+
+describe('extractPlan', () => {
+  it('reads a plan from a prose-wrapped answer and normalizes its fields', () => {
+    const plan = extractPlan(`Here is the plan:\n{"units":[{"title":"T","instructions":"Do it","reuse_agent_id":"agent-1"}]}`)
+    expect(plan).toEqual([{ title: 'T', instructions: 'Do it', reuseAgentId: 'agent-1' }])
+  })
+  it('refuses an answer with no plan', () => {
+    expect(() => extractPlan('no json here')).toThrow()
+    expect(() => extractPlan('{"units":[]}')).toThrow()
+  })
+})

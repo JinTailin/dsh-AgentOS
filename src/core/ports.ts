@@ -1,6 +1,6 @@
 /** Ports the core depends on. Sources, policies, assessors, executors, and channels are project-specific. */
-import type { Assignment, ChannelRef, Decision, DecisionKind, Mandate, MandateBasis, Strength, Thread, Ticket, TicketEndBy, TicketOutcome, Trigger }
-  from './model.ts'
+import type { Agent, Assignment, ChannelRef, Decision, DecisionKind, Mandate, MandateBasis, Strength, Task, Thread, Ticket, TicketEndBy, TicketOutcome,
+  Trigger, WorkUnit } from './model.ts'
 import type { Reason } from './reasons.ts'
 
 /** Gate admission result: either inadmissible with a reason code, or admissible with strength and MandateBasis. */
@@ -130,5 +130,17 @@ export interface Repositories {
     get(id: string): Decision | undefined
     save(decision: Decision): void
     byThread(key: string): Decision[]
+  }
+  /** The Manager's records: tasks a person gave it, the sub-agents it keeps, and the work units it assigned. */
+  manager: {
+    getTask(id: string): Task | undefined
+    saveTask(task: Task): void
+    listTasks(): Task[]
+    getAgent(id: string): Agent | undefined
+    saveAgent(agent: Agent): void
+    listAgents(): Agent[]
+    getWorkUnit(id: string): WorkUnit | undefined
+    saveWorkUnit(unit: WorkUnit): void
+    listWorkUnits(taskId?: string): WorkUnit[]
   }
 }

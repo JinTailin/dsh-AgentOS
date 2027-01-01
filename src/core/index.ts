@@ -8,3 +8,4 @@ export { REASONS, reasonText, said, type Reason, type ReasonCode } from './reaso
 export { MemoryRepositories } from './memory.ts'
 export { canRetry, ticketStage, type TicketStage } from './stage.ts'
 export { key } from './ids.ts'
+export { Manager, type ManagerForExecutor, type ManagerForPeople, type ManagerForRead } from './manager.ts'
