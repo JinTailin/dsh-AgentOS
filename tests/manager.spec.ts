@@ -1,6 +1,6 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { Manager, MemoryRepositories, UserError } from '../src/core/index.ts'
-import { extractMemories, extractPlan, extractRecovery, recoveryUnits } from '../src/app/manager-plan.ts'
+import { extractMemories, extractMerges, extractPlan, extractRecovery, recoveryUnits } from '../src/app/manager-plan.ts'
 
 const setup = () => {
   let clock = Date.parse('2026-01-01T00:00:00Z')
@@ -172,5 +172,28 @@ describe('recovery plan parsing', () => {
     expect(reassign.action).toBe('reassign')
     expect(recoveryUnits(reassign as never)).toHaveLength(1)
     expect(() => extractRecovery('nothing')).toThrow()
+  })
+})
+
+describe('memory consolidation', () => {
+  it('merges similar memories into one, keeping its keywords and dropping the rest', () => {
+    const manager = setup()
+    const task = manager.submitTask('goal', '/repo')
+    const a = manager.remember(task.id, { kind: 'habit', text: 'prefers markdown', keywords: ['markdown'] })
+    const b = manager.remember(task.id, { kind: 'habit', text: 'writes notes in markdown', keywords: ['notes'] })
+    manager.mergeMemories(a.id, [b.id], { text: 'prefers markdown notes', keywords: ['markdown', 'notes'] })
+    const memories = manager.listMemories()
+    expect(memories).toHaveLength(1)
+    expect(memories[0]!.text).toBe('prefers markdown notes')
+    expect(memories[0]!.keywords).toContain('notes')
+  })
+})
+
+describe('extractMerges', () => {
+  it('reads a merge plan and yields none on an unparsable answer', () => {
+    const merges = extractMerges('{"merges":[{"keep_id":"mem-1","drop_ids":["mem-2"],"text":"merged"}]}')
+    expect(merges).toHaveLength(1)
+    expect(merges[0]!.keep_id).toBe('mem-1')
+    expect(extractMerges('no json')).toEqual([])
   })
 })

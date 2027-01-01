@@ -448,3 +448,14 @@ button[class*="_panelRow"][aria-label="Manager"] { position: relative; font-weig
 button[class*="_panelRow"][aria-label="Manager"]:hover { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 24%, transparent); }
 button[class*="_panelRow"][aria-label="Manager"]::after { content: "Agent OS"; margin-left: auto; padding: 1px 8px; border-radius: 999px;
   font-size: 11px; line-height: 16px; font-weight: 600; color: #fff; background: var(--dsw-alias-brand-primary); white-space: nowrap; }
+
+/* ---- Agent OS: token usage and the Manager's planning state ---- */
+.dt-usage { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.dt-usage-hit { color: var(--dsw-alias-state-success-primary, #16a34a); }
+.dt-usage-mid { color: var(--dsw-alias-state-warn-primary, #d97706); }
+.dt-usage-low { color: var(--dsw-alias-state-error-primary, #dc2626); }
+.dt-planning { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; font-weight: 600;
+  color: var(--dsw-alias-brand-primary); }
+.dt-planning-dots { display: inline-block; width: 18px; height: 6px; border-radius: 3px;
+  background: radial-gradient(circle, currentColor 2px, transparent 2.5px) 0 0 / 6px 6px repeat-x; animation: dt-planning-pulse 1s ease-in-out infinite; }
+@keyframes dt-planning-pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }

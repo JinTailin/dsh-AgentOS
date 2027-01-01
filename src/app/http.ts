@@ -40,7 +40,7 @@ export interface HttpHost {
   readonly settings: Pick<Settings, 'view' | 'save' | 'pause' | 'sync' | 'refreshLabels'>
   readonly engine: EngineForPeople
   readonly manager: ManagerForPeople & ManagerForRead
-  readonly managerRuntime: Pick<ManagerRuntime, 'start' | 'refine' | 'stop' | 'learn' | 'listQuestions' | 'answerQuestion'>
+  readonly managerRuntime: Pick<ManagerRuntime, 'start' | 'refine' | 'stop' | 'learn' | 'listQuestions' | 'answerQuestion' | 'consolidate'>
   /** Whether a Session is loaded in DSH now, through the agents service. */
   loaded(sessionId: string): boolean
   readonly executor: Pick<DshExecutor, 'activeCount'>
@@ -176,6 +176,7 @@ function routes(runtime: HttpHost): Routes {
       return runtime.managerRuntime.refine(params.id, request.requirement)
     },
     'GET manager/memories': () => memoriesView({ manager: runtime.manager }),
+    'POST manager/memories/consolidate': () => runtime.managerRuntime.consolidate(),
     'DELETE manager/memories/:id': ({ params }) => { runtime.manager.forget(params.id); return { forgotten: true } },
     'GET manager/questions': () => runtime.managerRuntime.listQuestions(),
     'POST manager/questions/:id/answer': async ({ params, body }) => {

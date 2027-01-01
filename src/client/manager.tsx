@@ -15,6 +15,38 @@ type QuestionRow = ManagerQuestionView[number]
 const unitDot = (state: UnitRow['state']) => state === 'running' ? 'ongoing' : state === 'done' ? 'done' : state === 'failed' ? 'error' : 'idle'
 const taskDot = (state: TaskRow['state']) => state === 'done' ? 'done' : state === 'failed' ? 'error' : state === 'dispatched' ? 'ongoing' : 'idle'
 
+/** Formats a token count compactly: 1234 -> "1.2K". */
+function tokens(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`
+  return String(count)
+}
+
+/** Token usage of one agent's last unit in a task: tokens and cache hit rate. */
+function Usage({ unit }: { unit: UnitRow }) {
+  const { t } = usePanel()
+  if (!unit.usage) return null
+  const { total, cacheHitRate } = unit.usage
+  const rate = Math.round((cacheHitRate ?? 0) * 100)
+  return <span className="dt-usage" title={t('managerUsageTitle', { total: tokens(total), rate })}>
+    <span>{t('managerTokens', { count: tokens(total) })}</span>
+    <span className={rate >= 50 ? 'dt-usage-hit' : rate >= 20 ? 'dt-usage-mid' : 'dt-usage-low'}>{t('managerCacheHit', { rate })}</span>
+  </span>
+}
+
+/** The token total of a task, summed over its units' settled usage. */
+function taskUsage(task: TaskRow): { total: number; cacheHitRate: number } | undefined {
+  let total = 0, cacheRead = 0, input = 0
+  for (const unit of task.units) {
+    if (!unit.usage) continue
+    total += unit.usage.total
+    cacheRead += unit.usage.cacheRead
+    input += unit.usage.input + unit.usage.cacheWrite
+  }
+  if (!task.units.some(unit => unit.usage)) return undefined
+  return { total, cacheHitRate: input > 0 ? Math.min(1, cacheRead / input) : 0 }
+}
+
 /** One sub-agent's entry inside a task card: its workspace folder and its name, its state and its latest output. */
 function AgentLine({ unit, taskId }: { unit: UnitRow; taskId: string }) {
   const { t, call, notify } = usePanel()
@@ -28,6 +60,7 @@ function AgentLine({ unit, taskId }: { unit: UnitRow; taskId: string }) {
       <div className="dt-row-meta">
         <span className="dt-mono">{t('managerFolder')} {unit.agent.directory}</span>
         {(unit.attempts ?? 0) > 0 && <span>{t('managerRecoveryAttempts', { count: unit.attempts ?? 0 })}</span>}
+        <Usage unit={unit} />
         <When at={unit.createdAt} />
       </div>
       {unit.state === 'failed' && unit.error && <p className="dt-banner dt-danger" role="alert">
@@ -46,6 +79,8 @@ function AgentLine({ unit, taskId }: { unit: UnitRow; taskId: string }) {
 function TaskCard({ task, onReview }: { task: TaskRow; onReview: (id: string) => void }) {
   const { t } = usePanel()
   const agents = new Set(task.units.map(unit => unit.agentId))
+  const usage = taskUsage(task)
+  const planning = task.state === 'accepted'
   return <li className="dt-card">
     <div className="dt-card-head">
       <div className="dt-row-title">{task.goal}</div>
@@ -55,9 +90,13 @@ function TaskCard({ task, onReview }: { task: TaskRow; onReview: (id: string) =>
       </div>
     </div>
     <div className="dt-row-meta">
-      <Tag tone="neutral">{t(`managerTaskState.${task.state}` as T extends (key: infer K) => string ? K : never) }</Tag>
+      {planning ? <span className="dt-planning"><i className="dt-planning-dots" aria-hidden />{t('managerTaskState.accepted')}</span>
+        : <Tag tone="neutral">{t(`managerTaskState.${task.state}` as T extends (key: infer K) => string ? K : never) }</Tag>}
       <span>{t('managerAgentCount', { count: agents.size })}</span>
       {task.workspace && <span className="dt-mono">{task.workspace}</span>}
+      {usage && <span className="dt-usage"><span>{t('managerTokens', { count: tokens(usage.total) })}</span>
+        <span className={Math.round(usage.cacheHitRate * 100) >= 50 ? 'dt-usage-hit' : 'dt-usage-mid'}>
+          {t('managerCacheHit', { rate: Math.round(usage.cacheHitRate * 100) })}</span></span>}
       <When at={task.createdAt} />
     </div>
     {task.units.length > 0 && <ul className="dt-list">{task.units.map(unit => <AgentLine key={unit.id} unit={unit} taskId={task.id} />)}</ul>}

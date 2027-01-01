@@ -115,13 +115,14 @@ export class Manager {
    * Records a work unit's outcome and updates its agent's summary, so a later similar unit finds the agent again. The task
    * ends once every one of its units has ended: `done` when all succeeded, else `failed`.
    */
-  unitSettled(unitId: string, state: 'done' | 'failed', detail: string): { unit: WorkUnit; task: Task } {
+  unitSettled(unitId: string, state: 'done' | 'failed', detail: string,
+    usage?: WorkUnit['usage']): { unit: WorkUnit; task: Task } {
     return this.repo.atomic(() => {
       const unit = this.getWorkUnit(unitId)
       const at = this.now()
       const result = detail.trim().slice(0, 4000)
       const next: WorkUnit = { ...unit, state, ...(result ? { result } : {}),
-        ...(state === 'failed' && result ? { error: result.slice(0, 600) } : {}), updatedAt: at }
+        ...(state === 'failed' && result ? { error: result.slice(0, 600) } : {}), ...(usage ? { usage } : {}), updatedAt: at }
       this.repo.manager.saveWorkUnit(next)
       const agent = this.getAgent(unit.agentId)
       // A finished unit updates its agent's summary; a failed one keeps the summary it was planned with.
@@ -232,6 +233,23 @@ export class Manager {
   listMemories(): Memory[] { return this.repo.manager.listMemories() }
   /** Deletes a memory a person no longer wants the Manager to use. */
   forget(id: string): void { this.repo.manager.deleteMemory(id) }
+  /**
+   * Merges similar memories into one: `keep` holds the merged text (and optionally the directory and keywords), and every
+   * other id is deleted. A person or the Manager's consolidation may call it.
+   */
+  mergeMemories(keepId: string, dropIds: readonly string[], merged: { text?: string; directory?: string; keywords?: string[] }): Memory {
+    return this.repo.atomic(() => {
+      const keep = this.getMemory(keepId)
+      const at = this.now()
+      const text = merged.text?.trim() || keep.text
+      const keywords = [...new Set([...(merged.keywords ?? []), ...keep.keywords])]
+      const updated: Memory = { ...keep, text, ...(merged.directory?.trim() ? { directory: merged.directory.trim() } : {}),
+        keywords, updatedAt: at }
+      this.repo.manager.saveMemory(updated)
+      for (const id of dropIds) if (id !== keepId) this.repo.manager.deleteMemory(id)
+      return updated
+    })
+  }
   /** Notes that a memory was retrieved for planning, so a person sees which ones the Manager relies on. */
   useMemories(ids: readonly string[]): void {
     if (!ids.length) return
@@ -267,4 +285,4 @@ export class Manager {
 export type ManagerForPeople = Pick<Manager, 'submitTask' | 'dispatchTask' | 'stopUnit' | 'completeTask' | 'requestRefinement' | 'failTask'>
 export type ManagerForExecutor = Pick<Manager, 'unitStarted' | 'unitSettled' | 'unitRecovering'>
 export type ManagerForRead = Pick<Manager, 'getTask' | 'getAgent' | 'getWorkUnit' | 'listTasks' | 'listAgents' | 'listWorkUnits'
-  | 'getMemory' | 'listMemories' | 'relevantMemories' | 'remember' | 'forget' | 'useMemories'>
+  | 'getMemory' | 'listMemories' | 'relevantMemories' | 'remember' | 'forget' | 'useMemories' | 'mergeMemories'>

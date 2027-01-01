@@ -119,3 +119,29 @@ export function extractMemories(text: string): MemoryItem[] {
   }
   return []
 }
+
+/** A merge plan the Manager Session answers for consolidating similar memories. */
+export const ConsolidateSchema = z.object({ merges: z.array(z.object({
+  keep_id: z.string().min(1),
+  drop_ids: z.array(z.string().min(1)).min(1),
+  text: z.string().trim().min(1).max(400),
+  directory: z.string().trim().max(500).nullish(),
+  keywords: z.array(z.string().trim().min(1).max(60)).max(12).nullish(),
+}).strict()).max(20) }).strict()
+export type ConsolidatePlan = z.infer<typeof ConsolidateSchema>
+
+/** Extracts the merge plan a Manager answer carries; an empty list or an unparsable answer means nothing to merge. */
+export function extractMerges(text: string): ConsolidatePlan['merges'] {
+  const candidates: string[] = []
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    const end = matchingBrace(text, start)
+    if (end > start) candidates.push(text.slice(start, end + 1))
+  }
+  for (const candidate of candidates.reverse()) {
+    let value: unknown
+    try { value = JSON.parse(candidate) } catch { continue }
+    const parsed = ConsolidateSchema.safeParse(value)
+    if (parsed.success) return parsed.data.merges
+  }
+  return []
+}

@@ -14,6 +14,7 @@ export function MemoryPage() {
   const { data, error, reload } = usePoll(() => call('GET manager/memories'), [])
   const [kind, setKind] = useState<MemoryRow['kind'] | 'all'>('all')
   const [query, setQuery] = useState('')
+  const [consolidating, setConsolidating] = useState(false)
   const memories = data ?? []
   const needle = query.trim().toLowerCase()
   const shown = memories.filter(memory => (kind === 'all' || memory.kind === kind)
@@ -27,6 +28,8 @@ export function MemoryPage() {
         size="sm" onClick={() => setKind(value)}>{label(value)}</Button>)}
       <input className="dt-memory-search" type="search" value={query} placeholder={t('searchPlaceholder')}
         aria-label={t('searchLabel')} onChange={event => setQuery(event.target.value)} />
+      <Button variant="outline" size="sm" disabled={consolidating || memories.length < 2}
+        onClick={() => { setConsolidating(true); call('POST manager/memories/consolidate').then(() => reload()).catch(() => {}).finally(() => setConsolidating(false)) }}>{t('managerMemoryConsolidate')}</Button>
     </div>
     <Section title={t('managerMemories')} count={memories.length}>
       {memories.length === 0 ? <p className="dt-hint">{t('managerNoMemories')}</p>

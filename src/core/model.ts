@@ -75,6 +75,8 @@ export interface WorkUnit {
   attempts?: number
   /** The last failure the Manager saw, until the unit is recovered or a person takes over. */
   error?: string
+  /** The sub-agent's cumulative token usage so far when this unit settled, and its cache hit rate (0–1). */
+  usage?: { input: number; output: number; total: number; cacheRead: number; cacheWrite: number; cacheHitRate: number }
   createdAt: string
   updatedAt: string
 }

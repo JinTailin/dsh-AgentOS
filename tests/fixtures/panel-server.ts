@@ -404,6 +404,7 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'POST manager/tasks/:id/refine': { body: true, answer: () => ({ task: {}, units: [] }) },
   'GET manager/memories': { answer: () => [] },
   'DELETE manager/memories/:id': { answer: () => ({ forgotten: true }) },
+  'POST manager/memories/consolidate': { answer: () => ({ merged: 0, removed: 0 }) },
   'GET manager/questions': { answer: () => [] },
   'POST manager/questions/:id/answer': { body: true, answer: () => ({ answered: true }) },
 }

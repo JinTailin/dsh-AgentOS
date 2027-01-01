@@ -10,7 +10,7 @@ import type { Prompts } from './prompts.ts'
 import type { Sessions } from './sessions.ts'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
-import { extractMemories, extractPlan, extractRecovery, recoveryUnits } from './manager-plan.ts'
+import { extractMemories, extractMerges, extractPlan, extractRecovery, recoveryUnits } from './manager-plan.ts'
 
 /** A question a sub-agent asks with the host's `ask_user_question` tool, as the user-questions seam carries it. */
 interface UserQuestionItem { id: string; question: string; detail?: string; header?: string;
@@ -216,7 +216,7 @@ export class ManagerRuntime {
       const failure = this.turnFailure(session.id)
       if (failure) { await this.recover(unit, failure, session); return }
       const text = lastAssistantText(session)
-      this.host.manager.unitSettled(unit.id, 'done', text || `Finished: ${unit.title}`)
+      this.host.manager.unitSettled(unit.id, 'done', text || `Finished: ${unit.title}`, sessionUsage(session))
     })().catch(error => {
       if (this.host.closing()) return
       this.host.manager.unitSettled(unit.id, 'failed', `Failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -317,7 +317,7 @@ export class ManagerRuntime {
       const failure = this.turnFailure(session.id)
       if (failure) { await this.recover(unit, failure, session); return }
       const text = lastAssistantText(session)
-      this.host.manager.unitSettled(unit.id, 'done', text || `Finished: ${unit.title}`)
+      this.host.manager.unitSettled(unit.id, 'done', text || `Finished: ${unit.title}`, sessionUsage(session))
     })().catch(error => {
       if (this.host.closing()) return
       this.host.manager.unitSettled(unit.id, 'failed', `Failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -396,6 +396,37 @@ export class ManagerRuntime {
   }
 
   /**
+   * Consolidates the Manager's memories when they grow: the Manager Session reads every memory and answers which similar
+   * ones to merge (keeping one, folding the rest into it) and which to drop as duplicates. Returns how many memories were
+   * merged and removed. Best effort: an unparsable answer leaves memories untouched.
+   */
+  async consolidate(): Promise<{ merged: number; removed: number }> {
+    const memories = this.host.manager.listMemories()
+    if (memories.length < 2) return { merged: 0, removed: 0 }
+    const agent = await this.ensure()
+    const requestId = key('manager-consolidate', String(memories.length), memories.map(memory => memory.updatedAt).join('|').slice(0, 120))
+    const prompt = JSON.stringify({ kind: 'consolidate', memories: memories.map(memory => ({ memory_id: memory.id, kind: memory.kind,
+      text: memory.text, directory: memory.directory, keywords: memory.keywords, use_count: memory.useCount })),
+      note: 'These are the Manager\'s memories. Merge ones that say the same thing or overlap (keep the clearest id as keep_id, '
+        + 'fold the others into its text, drop_ids the rest), and drop exact duplicates. Leave distinct memories alone. '
+        + 'Each merged text at most 200 characters, in the person\'s language. Answer JSON only: '
+        + '{"merges":[{"keep_id":"mem-…","drop_ids":["mem-…"],"text":"…","directory"?,"keywords"?}]}; answer {"merges":[]} when nothing should merge.' })
+    await this.host.sessions.prompt(agent.id, requestId, prompt, 'queue')
+    await agent.whenIdle()
+    const merges = extractMerges(lastAssistantText(agent))
+    let merged = 0, removed = 0
+    for (const plan of merges) {
+      const keep = memories.find(memory => memory.id === plan.keep_id)
+      if (!keep) continue
+      this.host.manager.mergeMemories(plan.keep_id, plan.drop_ids, { text: plan.text,
+        ...(plan.directory ? { directory: plan.directory } : {}), ...(plan.keywords ? { keywords: plan.keywords } : {}) })
+      merged += 1
+      removed += plan.drop_ids.filter(id => id !== plan.keep_id).length
+    }
+    return { merged, removed }
+  }
+
+  /**
    * Learns from a task a person accepted (or kept refining): asks the Manager Session for one to five compact memories 鈥?
    * where this kind of work lives, how the person likes it, what went right or wrong, including a refinement a person
    * asked for 鈥?and stores each. Best effort: a failure or an unparsable answer leaves no memory and never fails the
@@ -439,4 +470,21 @@ export function lastAssistantText(agent: Agent): string {
   const last = agent.session.snapshotEvents().filter(event => event.type === 'assistant/message').at(-1)
   if (!last || last.type !== 'assistant/message') return ''
   return last.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
+}
+
+/** A Session's cumulative token usage over its whole log, and its cache hit rate (cache reads / input tokens, 0-1). */
+export function sessionUsage(agent: Agent): { input: number; output: number; total: number; cacheRead: number; cacheWrite: number; cacheHitRate: number } {
+  let input = 0, output = 0, total = 0, cacheRead = 0, cacheWrite = 0
+  for (const event of agent.session.snapshotEvents()) {
+    if (event.type !== 'assistant/message' || !event.data.usage) continue
+    const usage = event.data.usage
+    input += usage.inputTokens ?? 0
+    output += usage.outputTokens ?? 0
+    total += usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0))
+    cacheRead += usage.cacheReadTokens ?? 0
+    cacheWrite += usage.cacheWriteTokens ?? 0
+  }
+  // inputTokens counts only uncached prompt tokens; cached reads and writes are reported separately.
+  const prompt = input + cacheRead + cacheWrite
+  return { input, output, total, cacheRead, cacheWrite, cacheHitRate: prompt > 0 ? Math.min(1, cacheRead / prompt) : 0 }
 }

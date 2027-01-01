@@ -51,6 +51,7 @@ export interface Api {
   'POST manager/tasks/:id/refine': { body: { requirement: string }; response: { task: unknown; units: unknown[] } }
   'GET manager/memories': { response: MemoryView[] }
   'DELETE manager/memories/:id': { response: { forgotten: true } }
+  'POST manager/memories/consolidate': { response: { merged: number; removed: number } }
   'GET manager/questions': { response: QuestionView[] }
   'POST manager/questions/:id/answer': { body: { answers: { id: string; selected: string[]; custom?: string }[] }; response: { answered: true } }
 }
