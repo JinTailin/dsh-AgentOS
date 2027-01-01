@@ -440,3 +440,11 @@ body.dt-workspaces-folded [class*="_listArea"] { display: none !important; }
 [data-slot="sidebar.brand.name"] svg { display: none; }
 [data-slot="sidebar.brand.name"]::after { content: "Agent OS"; display: inline-block; font-size: 18px; line-height: 24px; font-weight: 600;
   letter-spacing: 0.01em; color: var(--dsw-alias-label-primary); }
+
+/* ---- Agent OS: the Manager entry is the main door, so it is marked prominently ---- */
+button[class*="_panelRow"][aria-label="Manager"] { position: relative; font-weight: 600;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent), transparent 70%);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }
+button[class*="_panelRow"][aria-label="Manager"]:hover { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 24%, transparent); }
+button[class*="_panelRow"][aria-label="Manager"]::after { content: "Agent OS"; margin-left: auto; padding: 1px 8px; border-radius: 999px;
+  font-size: 11px; line-height: 16px; font-weight: 600; color: #fff; background: var(--dsw-alias-brand-primary); white-space: nowrap; }
